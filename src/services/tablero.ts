@@ -1,0 +1,294 @@
+import { db } from '../store/db.ts';
+import { formatDateInput, formatFechaHora } from './helpers.ts';
+
+export function metricasTablero() {
+  const ahora = new Date();
+  const hoyInicio = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  const mesInicio = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+  const umbral = db.umbralStockBajo();
+
+  const confirmados = db.pedidos.filter((p) => !p.deletedAt && p.estado === 'confirmado' && p.fecha_confirmacion);
+
+  const ventasDesde = (desde: Date) => {
+    const lista = confirmados.filter((p) => p.fecha_confirmacion! >= desde);
+    const total = lista.reduce((s, p) => s + p.total, 0);
+    return { pedidos: lista.length, total: Math.round(total * 100) / 100 };
+  };
+
+  const cotPendientes = db.cotizaciones.filter((c) => c.estado === 'pendiente');
+  const hace24h = new Date(ahora.getTime() - 86400000);
+  const cotAtrasadas = cotPendientes.filter((c) => c.fecha < hace24h).length;
+
+  const cotsMes = db.cotizaciones.filter((c) => c.fecha >= mesInicio);
+  const cotsMesConv = cotsMes.filter((c) => c.estado === 'convertida').length;
+  const conversionMes = cotsMes.length === 0 ? 0 : Math.round((cotsMesConv * 1000) / cotsMes.length) / 10;
+
+  const activos = db.productosActivos();
+  const bajo = activos.filter((p) => p.stock >= 1 && p.stock <= umbral).length;
+  const agotados = activos.filter((p) => p.stock === 0).length;
+  const alertas = activos
+    .filter((p) => p.stock <= umbral)
+    .sort((a, b) => a.stock - b.stock || a.nombre.localeCompare(b.nombre))
+    .slice(0, 8)
+    .map((p) => ({
+      id: p.id,
+      codigo_fabrica: p.codigo_fabrica,
+      nombre: p.nombre,
+      stock: p.stock,
+    }));
+
+  // Más vendidos del mes
+  const prodTotals = new Map<number, { codigo: string; nombre: string; unidades: number; monto: number }>();
+  for (const ped of confirmados) {
+    if (ped.fecha_confirmacion! < mesInicio) continue;
+    for (const det of db.detallesDePedido(ped.id)) {
+      const prev = prodTotals.get(det.id_producto) || {
+        codigo: det.producto.codigo_fabrica,
+        nombre: det.producto.nombre,
+        unidades: 0,
+        monto: 0,
+      };
+      prev.unidades += det.cantidad;
+      prev.monto = Math.round((prev.monto + det.subtotal) * 100) / 100;
+      prodTotals.set(det.id_producto, prev);
+    }
+  }
+  const masVendidos = Array.from(prodTotals.values())
+    .sort((a, b) => b.unidades - a.unidades)
+    .slice(0, 5);
+
+  // Serie ventas 30 días
+  const DIAS = 30;
+  const porDia = new Map<string, number>();
+  const desde30 = new Date(hoyInicio.getTime() - (DIAS - 1) * 86400000);
+  for (const ped of confirmados) {
+    if (ped.fecha_confirmacion! < desde30) continue;
+    const key = formatDateInput(ped.fecha_confirmacion!);
+    porDia.set(key, Math.round(((porDia.get(key) || 0) + ped.total) * 100) / 100);
+  }
+  const etiquetas: string[] = [];
+  const valores: number[] = [];
+  for (let i = 0; i < DIAS; i++) {
+    const d = new Date(desde30.getTime() + i * 86400000);
+    const key = formatDateInput(d);
+    etiquetas.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
+    valores.push(porDia.get(key) || 0);
+  }
+
+  return {
+    ventas_hoy: ventasDesde(hoyInicio),
+    ventas_mes: ventasDesde(mesInicio),
+    cotizaciones: {
+      pendientes: cotPendientes.length,
+      atrasadas: cotAtrasadas,
+      conversion_mes: conversionMes,
+    },
+    stock: {
+      umbral,
+      bajo,
+      agotados,
+      alertas,
+    },
+    mas_vendidos: masVendidos,
+    serie_ventas: { etiquetas, valores },
+    actualizado: formatFechaHora(ahora),
+  };
+}
+
+export function generarReporteVentas(filtros: {
+  desde: string;
+  hasta: string;
+  id_producto?: number | null;
+  id_vendedor?: number | null;
+}) {
+  const desde = new Date(filtros.desde + 'T00:00:00');
+  const hasta = new Date(filtros.hasta + 'T23:59:59');
+
+  const pedidosConfirmados = db.pedidos.filter((p) => {
+    if (p.deletedAt || p.estado !== 'confirmado' || !p.fecha_confirmacion) return false;
+    if (p.fecha_confirmacion < desde || p.fecha_confirmacion > hasta) return false;
+    if (filtros.id_vendedor && p.id_usuario !== filtros.id_vendedor) return false;
+    return true;
+  });
+
+  const filas: {
+    fecha_confirmacion: Date;
+    pedido: string;
+    cliente: string;
+    vendedor: string;
+    codigo_fabrica: string;
+    producto: string;
+    cantidad: number;
+    precio_unitario: number;
+    subtotal: number;
+  }[] = [];
+
+  const pedidosIncluidos = new Set<number>();
+  const vendMap = new Map<number, { nombre: string; pedidos: Set<number>; total_vendido: number }>();
+  const topMap = new Map<number, { codigo_fabrica: string; nombre: string; unidades: number; monto: number }>();
+  let unidades = 0;
+  let montoLineas = 0;
+
+  for (const ped of pedidosConfirmados) {
+    const cliente = db.clientes.find((c) => c.id === ped.id_cliente);
+    const vend = db.usuarios.find((u) => u.id === ped.id_usuario);
+    const dets = db.detallesDePedido(ped.id).filter((d) => !filtros.id_producto || d.id_producto === filtros.id_producto);
+    if (dets.length === 0) continue;
+
+    pedidosIncluidos.add(ped.id);
+    if (vend) {
+      const vEntry = vendMap.get(vend.id) || { nombre: vend.nombre, pedidos: new Set(), total_vendido: 0 };
+      if (!vEntry.pedidos.has(ped.id)) {
+        vEntry.pedidos.add(ped.id);
+        vEntry.total_vendido = Math.round((vEntry.total_vendido + ped.total) * 100) / 100;
+      }
+      vendMap.set(vend.id, vEntry);
+    }
+
+    for (const d of dets) {
+      unidades += d.cantidad;
+      montoLineas = Math.round((montoLineas + d.subtotal) * 100) / 100;
+      filas.push({
+        fecha_confirmacion: ped.fecha_confirmacion!,
+        pedido: ped.codigo,
+        cliente: cliente?.nombre ?? '—',
+        vendedor: vend?.nombre ?? 'Portal',
+        codigo_fabrica: d.producto.codigo_fabrica,
+        producto: d.producto.nombre,
+        cantidad: d.cantidad,
+        precio_unitario: d.precio_unitario,
+        subtotal: d.subtotal,
+      });
+
+      const tEntry = topMap.get(d.id_producto) || {
+        codigo_fabrica: d.producto.codigo_fabrica,
+        nombre: d.producto.nombre,
+        unidades: 0,
+        monto: 0,
+      };
+      tEntry.unidades += d.cantidad;
+      tEntry.monto = Math.round((tEntry.monto + d.subtotal) * 100) / 100;
+      topMap.set(d.id_producto, tEntry);
+    }
+  }
+
+  let impTotal = 0;
+  let iva = 0;
+  let igtf = 0;
+  let totalFact = 0;
+  let totalBs = 0;
+
+  for (const pid of pedidosIncluidos) {
+    const p = db.pedidos.find((x) => x.id === pid)!;
+    impTotal += p.impuesto;
+    if (p.tipo_impuesto === 'IVA') iva += p.impuesto;
+    else igtf += p.impuesto;
+    totalFact += p.total;
+    totalBs += p.total_bs;
+  }
+
+  filas.sort((a, b) => b.fecha_confirmacion.getTime() - a.fecha_confirmacion.getTime());
+
+  return {
+    tipo: 'ventas' as const,
+    filas,
+    resumen: {
+      pedidos: pedidosIncluidos.size,
+      unidades,
+      monto_lineas: montoLineas,
+      filtrado_por_producto: Boolean(filtros.id_producto),
+      facturado: {
+        impuesto: Math.round(impTotal * 100) / 100,
+        iva: Math.round(iva * 100) / 100,
+        igtf: Math.round(igtf * 100) / 100,
+        total: Math.round(totalFact * 100) / 100,
+        total_bs: Math.round(totalBs * 100) / 100,
+      },
+      por_vendedor: Array.from(vendMap.values())
+        .map((v) => ({ nombre: v.nombre, pedidos: v.pedidos.size, total_vendido: v.total_vendido }))
+        .sort((a, b) => b.total_vendido - a.total_vendido),
+      mas_vendidos: Array.from(topMap.values())
+        .sort((a, b) => b.unidades - a.unidades)
+        .slice(0, 5),
+    },
+  };
+}
+
+export function generarReporteInventario(filtros: {
+  desde: string;
+  hasta: string;
+  id_producto?: number | null;
+  id_vendedor?: number | null;
+  id_categoria?: number | null;
+}) {
+  const desde = new Date(filtros.desde + 'T00:00:00');
+  const hasta = new Date(filtros.hasta + 'T23:59:59');
+  const umbral = db.umbralStockBajo();
+
+  const existencias = db.productos
+    .filter((p) => !p.deletedAt)
+    .filter((p) => !filtros.id_producto || p.id === filtros.id_producto)
+    .filter((p) => !filtros.id_categoria || p.id_categoria === filtros.id_categoria)
+    .sort((a, b) => a.stock - b.stock || a.nombre.localeCompare(b.nombre));
+
+  const movimientos = db.movimientos
+    .filter((m) => m.fecha >= desde && m.fecha <= hasta)
+    .filter((m) => !filtros.id_producto || m.id_producto === filtros.id_producto)
+    .filter((m) => !filtros.id_vendedor || m.id_usuario === filtros.id_vendedor)
+    .filter((m) => {
+      if (!filtros.id_categoria) return true;
+      const p = db.productos.find((x) => x.id === m.id_producto);
+      return p?.id_categoria === filtros.id_categoria;
+    })
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+
+  const vendidosPeriodo = new Set<number>();
+  for (const ped of db.pedidos) {
+    if (ped.deletedAt || ped.estado !== 'confirmado' || !ped.fecha_confirmacion) continue;
+    if (ped.fecha_confirmacion < desde || ped.fecha_confirmacion > hasta) continue;
+    for (const d of db.detallesDePedido(ped.id)) {
+      vendidosPeriodo.add(d.id_producto);
+    }
+  }
+
+  const bajaRotacion = existencias.filter((p) => p.stock > 0 && !vendidosPeriodo.has(p.id));
+
+  let unidades = 0;
+  let valorVenta = 0;
+  let bajo = 0;
+  let agotados = 0;
+  for (const p of existencias) {
+    unidades += p.stock;
+    valorVenta += p.stock * p.precio;
+    if (p.stock === 0) agotados++;
+    else if (p.stock <= umbral) bajo++;
+  }
+
+  let entradas = 0;
+  let salidas = 0;
+  let ajusteNeto = 0;
+  for (const m of movimientos) {
+    if (m.tipo === 'entrada') entradas += m.cantidad;
+    else if (m.tipo === 'salida') salidas += m.cantidad;
+    else ajusteNeto += m.stock_nuevo - m.stock_anterior;
+  }
+
+  return {
+    tipo: 'inventario' as const,
+    umbral,
+    existencias,
+    movimientos,
+    resumen: {
+      productos: existencias.length,
+      unidades,
+      valor_venta: Math.round(valorVenta * 100) / 100,
+      bajo,
+      agotados,
+      movimientos: movimientos.length,
+      entradas,
+      salidas,
+      ajuste_neto: ajusteNeto,
+      baja_rotacion: bajaRotacion,
+    },
+  };
+}

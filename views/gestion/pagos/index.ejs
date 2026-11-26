@@ -1,0 +1,54 @@
+<%- include('../../partials/layout-top', { titulo: 'Pagos' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Pagos',
+    subtituloHtml: 'Pagos reportados por el portal y cobros registrados en mostrador.'
+}) %>
+
+<%- include('../../partials/pestanas', {
+    baseUrl: '/gestion/pagos',
+    opciones: { por_verificar: 'Por verificar', verificado: 'Verificados', rechazado: 'Rechazados', todos: 'Todos' },
+    actual: estado,
+    conteos,
+    atencion: ['por_verificar']
+}) %>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead><tr><th>Pedido</th><th>Cliente</th><th>Método</th><th>Referencia</th><th class="text-right">Monto</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody>
+            <% if (pagos.length === 0) { %>
+                <tr><td colspan="7" class="apoyo py-8 text-center">No hay pagos en esta categoría.</td></tr>
+            <% } else { %>
+                <% for (const p of pagos) { %>
+                    <% const ped = db.pedidos.find(x => x.id === p.id_pedido); const cli = ped ? db.clientes.find(c => c.id === ped.id_cliente) : null; %>
+                    <tr>
+                        <td><% if (ped) { %><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a><% } %></td>
+                        <td><%= cli?.nombre || '—' %></td>
+                        <td><%= h.METODOS_PAGO[p.metodo]?.nombre || p.metodo %></td>
+                        <td class="cifra"><%= p.referencia || '—' %></td>
+                        <td class="text-right font-bold cifra">
+                            <%= p.moneda === 'USD' ? h.formatUsd(p.monto) : h.formatBs(p.monto) %>
+                            <div class="apoyo text-xs"><%= h.formatUsd(p.monto_usd) %></div>
+                        </td>
+                        <td><span class="estado estado-<%= p.estado %>"><%= p.estado.replace('_', ' ') %></span></td>
+                        <td>
+                            <% if (p.estado === 'por_verificar') { %>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <form method="POST" action="/gestion/pagos/<%= p.id %>/verificar"><button class="btn btn-sol btn-mini">Verificar</button></form>
+                                    <form method="POST" action="/gestion/pagos/<%= p.id %>/rechazar" class="flex gap-1">
+                                        <input type="text" name="motivo" class="campo !py-1 !text-xs w-28" placeholder="Motivo" required>
+                                        <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Rechazar</button>
+                                    </form>
+                                </div>
+                            <% } else if (p.comprobante) { %>
+                                <a href="/<%= p.comprobante %>" target="_blank" class="enlace text-sm">Ver adjunto</a>
+                            <% } else { %>—<% } %>
+                        </td>
+                    </tr>
+                <% } %>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

@@ -1,0 +1,134 @@
+<%
+const disp = db.disponibleDeProducto(producto);
+const imgUrl = h.productoImagenUrl(producto, categoria.nombre);
+const compartir = h.compartirWhatsapp(`${producto.nombre} (${producto.codigo_fabrica}) en Inversiones Rialto 7`);
+const waAgotado = h.whatsappUrl(db.telefonoWhatsapp(), `Hola, ¿cuándo llega el repuesto ${producto.codigo_fabrica} (${producto.nombre})?`);
+
+const cabeceraHtml = `
+    <nav aria-label="Ruta" class="text-[0.9375rem] font-semibold text-white/75">
+        <ol class="flex flex-wrap items-center gap-1.5">
+            <li><a href="/catalogo" class="hover:text-white hover:underline">Catálogo</a></li>
+            <li aria-hidden="true">/</li>
+            <li><a href="/catalogo?categoria=${producto.id_categoria}" class="hover:text-white hover:underline">${h.escapeHtml(categoria.nombre)}</a></li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" class="text-white">${h.escapeHtml(producto.codigo_fabrica)}</li>
+        </ol>
+    </nav>
+    <h1 class="titular mt-4 max-w-4xl text-5xl sm:text-6xl">${h.escapeHtml(producto.nombre)}</h1>
+    <p class="mt-3 text-lg text-white/80">${h.escapeHtml(producto.marca)} · ${h.escapeHtml(categoria.nombre)}</p>
+`;
+%>
+<%- include('../partials/layout-top', { titulo: producto.nombre, cabeceraHtml }) %>
+
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12">
+    <div class="tarjeta-producto panel-tapa relative self-start p-2">
+        <div class="foto-producto aspect-[4/3] rounded-[6px]">
+            <img src="<%= imgUrl %>" alt="<%= producto.nombre %>" width="800" height="600" decoding="async"
+                 class="size-full <%= producto.imagen ? 'object-contain p-6' : 'object-contain p-16 opacity-70' %>">
+        </div>
+    </div>
+
+    <div>
+        <div class="flex flex-wrap items-center gap-3" x-data="{ copiado: false }">
+            <p class="font-rotulo text-4xl font-extrabold uppercase leading-none text-tierra cifra sm:text-5xl"><%= producto.codigo_fabrica %></p>
+            <button type="button" class="btn btn-linea btn-mini" @click="navigator.clipboard?.writeText(<%- JSON.stringify(producto.codigo_fabrica) %>).then(() => { copiado = true; setTimeout(() => copiado = false, 2000) })">
+                <span x-show="copiado" x-cloak><%- h.iconSvg('check', 'size-4 shrink-0') %></span>
+                <span x-text="copiado ? 'Copiado' : 'Copiar código'">Copiar código</span>
+            </button>
+        </div>
+        <p class="apoyo mt-2">Código de fábrica</p>
+
+        <div class="mt-5" id="estado-stock"><%- include('../partials/stock', { producto, personalRuta: false }) %></div>
+
+        <div class="mt-5 border-y border-linea py-5 cifra">
+            <div class="font-rotulo text-5xl font-extrabold leading-none"><%= h.formatUsd(producto.precio) %></div>
+            <div class="apoyo mt-2 text-lg"><%= h.formatBs(db.precioBolivares(producto.precio)) %> a la tasa BCV del día</div>
+            <% if (producto.exento_iva) { %>
+                <p class="mt-2"><span class="estado estado-confirmado">Exento de IVA</span></p>
+                <p class="apoyo mt-1 text-sm">Si pagas en dólares se cobra el IGTF; en bolívares no lleva IVA.</p>
+            <% } else { %>
+                <p class="apoyo mt-1 text-sm">El impuesto se calcula en tu cotización según cómo pagues.</p>
+            <% } %>
+        </div>
+
+        <div class="mt-6">
+            <% if (disp <= 0) { %>
+                <% if (waAgotado) { %>
+                    <a href="<%= waAgotado %>" class="btn btn-sol btn-grande w-full sm:w-auto" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Preguntar cuándo llega</a>
+                    <p class="apoyo mt-3 text-sm">Está agotado por ahora. Te respondemos por WhatsApp con la fecha estimada.</p>
+                <% } else { %>
+                    <button class="btn btn-linea btn-grande w-full sm:w-auto" disabled>Agotado</button>
+                    <p class="apoyo mt-3 text-sm">Está agotado por ahora. Vuelve a consultar en unos días.</p>
+                <% } %>
+            <% } else { %>
+                <form method="POST" action="/carrito/<%= producto.id %>" class="needs-validation" novalidate data-agregar
+                      x-data="{ n: 1, max: <%= disp %> }">
+                    <label for="cantidad" class="etiqueta">Cantidad</label>
+                    <div class="flex flex-wrap gap-3">
+                        <div class="flex h-14 items-stretch border-[1.5px] border-tinta bg-white">
+                            <button type="button" class="grid w-12 place-items-center hover:bg-agua disabled:opacity-40" @click="n = Math.max(1, n - 1)" :disabled="n <= 1" aria-label="Una unidad menos"><%- h.iconSvg('menos') %></button>
+                            <input type="number" id="cantidad" name="cantidad" x-model.number="n" value="1" min="1" max="<%= disp %>" inputmode="numeric" required
+                                   class="w-16 border-x border-linea bg-transparent text-center font-rotulo text-2xl font-extrabold cifra focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none">
+                            <button type="button" class="grid w-12 place-items-center hover:bg-agua disabled:opacity-40" @click="n = Math.min(max, n + 1)" :disabled="n >= max" aria-label="Una unidad más"><%- h.iconSvg('mas') %></button>
+                        </div>
+                        <button class="btn btn-sol btn-grande !min-h-14 flex-1" data-cargando="Agregando…">Agregar a cotización <span class="chip"><%- h.iconSvg('mas', 'size-4 shrink-0') %></span></button>
+                    </div>
+                    <p class="ayuda">Máximo <%= disp %> <%= disp === 1 ? 'unidad' : 'unidades' %>.</p>
+                </form>
+            <% } %>
+            <a href="<%= compartir %>" target="_blank" rel="noopener" class="enlace mt-4 inline-flex items-center gap-1.5 text-[0.9375rem]"><%- h.iconSvg('whatsapp', 'size-4 shrink-0') %> Compartir por WhatsApp</a>
+        </div>
+
+        <div class="mt-8 grid gap-6 border-t border-linea pt-6 sm:grid-cols-2">
+            <section>
+                <h2 class="seccion-titulo">Compatibilidad</h2>
+                <% if (producto.compatibilidad) { %>
+                    <ul class="mt-3 flex flex-wrap gap-2">
+                        <% for (const modelo of producto.compatibilidad.split(',')) { %>
+                            <li class="border border-laguna/40 bg-laguna-clara px-3 py-1.5 text-sm font-bold text-laguna-tinta"><%= modelo.trim() %></li>
+                        <% } %>
+                    </ul>
+                <% } else { %>
+                    <p class="apoyo mt-3">Pregúntanos si sirve para tu equipo antes de cotizar.</p>
+                <% } %>
+            </section>
+            <section>
+                <h2 class="seccion-titulo">Descripción</h2>
+                <p class="mt-3 max-w-prose"><%- h.nl2brEscaped(producto.descripcion) %></p>
+            </section>
+        </div>
+    </div>
+</div>
+
+<% if (relacionados.length > 0) { %>
+    <section class="mt-16" aria-labelledby="relacionados">
+        <h2 id="relacionados" class="titular text-4xl">Otros de <%= categoria.nombre %></h2>
+        <ul class="mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4" role="list">
+            <% for (const relacionado of relacionados) { %>
+                <li><%- include('../partials/producto-card', { producto: relacionado }) %></li>
+            <% } %>
+        </ul>
+    </section>
+<% } %>
+
+<script>
+    (function () {
+        const textos = { disponible: n => 'Disponibles: ' + n, bajo: n => 'Quedan ' + n, agotado: () => 'Agotado' };
+        setInterval(async function () {
+            if (document.hidden) return;
+            try {
+                const r = await fetch('/productos/<%= producto.id %>/stock', { headers: { 'Accept': 'application/json' } });
+                if (!r.ok) return;
+                const d = await r.json();
+                const insignia = document.querySelector('#estado-stock [data-stock-insignia]');
+                if (insignia) {
+                    insignia.className = 'estado estado-' + d.estado + ' cifra';
+                    insignia.textContent = textos[d.estado](d.stock);
+                }
+                const campo = document.getElementById('cantidad');
+                if (campo) campo.max = d.stock;
+            } catch (e) {}
+        }, 30000);
+    })();
+</script>
+<%- include('../partials/layout-bottom') %>

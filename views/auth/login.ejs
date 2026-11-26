@@ -1,0 +1,87 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Ingresar</h1>
+  <p class="mt-2 text-white/80">Clientes y personal de Rialto 7 (vendedores, administrativos y directivos) entran por aquí.</p>
+`;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const desdePanel = typeof intended !== 'undefined' && intended && (intended.includes('/gestion') || intended.includes('/admin'));
+%>
+<%- include('../partials/layout-top', { titulo: 'Ingresar', cabeceraHtml, ocultarErroresGlobales: true }) %>
+
+<div class="mx-auto max-w-md space-y-5">
+    <% if (desdePanel) { %>
+        <div class="aviso aviso-info" role="status">
+            <%- h.iconSvg('usuario-check') %>
+            <p><strong>Acceso del personal.</strong> Ingresa con tu correo de la empresa y tu contraseña; entrarás directo al panel de gestión.</p>
+        </div>
+    <% } %>
+
+    <div id="aviso-iframe-cookies" class="aviso aviso-info hidden" role="status">
+        <%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+        <div>
+            <p><strong>Cookies bloqueadas en la vista previa.</strong> Tu navegador impide guardar la sesión dentro de este marco. Abre el acceso en una pestaña nueva para iniciar sesión.</p>
+            <a href="/ingresar" target="_blank" rel="noopener" class="btn btn-tierra btn-mini mt-2">Abrir en pestaña nueva</a>
+        </div>
+    </div>
+
+    <form method="POST" action="/ingresar" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
+        <div>
+            <label for="usuario" class="etiqueta">Cédula o RIF</label>
+            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required autofocus autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ej. V-12345678 o correo@rialto7.test">
+            <p class="error-campo"><%= errs.usuario || 'Escribe tu cédula, RIF o correo.' %></p>
+            <p class="ayuda">Personal de Rialto 7: escribe tu correo.</p>
+        </div>
+        <div>
+            <div class="flex items-baseline justify-between gap-3">
+                <label for="contrasena" class="etiqueta">Contraseña</label>
+                <a href="/recuperar-contrasena" class="enlace text-sm">¿Olvidaste tu contraseña?</a>
+            </div>
+            <input type="password" id="contrasena" name="contrasena" class="campo <%= errs.contrasena ? 'is-invalid' : '' %>" required autocomplete="current-password">
+            <p class="error-campo"><%= errs.contrasena || 'Escribe tu contraseña.' %></p>
+        </div>
+        <label class="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+            <input type="checkbox" name="recordar" id="recordar" value="1"> Mantener la sesión abierta
+        </label>
+        <button class="btn btn-tierra btn-grande w-full">Ingresar <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+    </form>
+
+    <div class="lobulo p-5 text-sm">
+        <p class="font-bold text-tierra-oscura">Cuentas de prueba (contraseña: <code class="font-mono">Rialto7*2024</code>)</p>
+        <ul class="mt-2 space-y-1.5 text-tinta-suave">
+            <li>Directivo: <button type="button" class="enlace" onclick="llenarDemo('directivo@rialto7.test')">directivo@rialto7.test</button></li>
+            <li>Administrativo: <button type="button" class="enlace" onclick="llenarDemo('administrativo@rialto7.test')">administrativo@rialto7.test</button></li>
+            <li>Vendedor: <button type="button" class="enlace" onclick="llenarDemo('vendedor@rialto7.test')">vendedor@rialto7.test</button></li>
+            <li>Cliente: <button type="button" class="enlace" onclick="llenarDemo('J-40123456-7')">J-40123456-7</button> (<code class="font-mono">cliente@rialto7.test</code>)</li>
+        </ul>
+    </div>
+    <script>
+        function llenarDemo(u) {
+            const cu = document.getElementById('usuario');
+            const cp = document.getElementById('contrasena');
+            cu.value = u;
+            cp.value = 'Rialto7*2024';
+            cu.dispatchEvent(new Event('input'));
+            cp.dispatchEvent(new Event('input'));
+            cu.closest('form')?.querySelector('button[type="submit"], button:not([type])')?.focus();
+        }
+        (function verificarCookiesIframe() {
+            try {
+                if (window.self === window.top) return;
+                const attrs = location.protocol === 'https:' ? '; SameSite=None; Secure; Partitioned; path=/' : '; path=/';
+                document.cookie = '__r7_ck=1' + attrs;
+                const ok = document.cookie.includes('__r7_ck=1');
+                document.cookie = '__r7_ck=; Max-Age=0' + attrs;
+                if (!ok) {
+                    document.getElementById('aviso-iframe-cookies')?.classList.remove('hidden');
+                }
+            } catch {
+                document.getElementById('aviso-iframe-cookies')?.classList.remove('hidden');
+            }
+        })();
+    </script>
+
+    <p class="text-center">¿Eres cliente nuevo? <a href="/registro" class="enlace">Crea tu cuenta</a></p>
+</div>
+
+<%- include('../partials/layout-bottom') %>

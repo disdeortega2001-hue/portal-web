@@ -1,0 +1,188 @@
+<%
+const anioActual = new Date().getFullYear();
+const hitos = [
+  ['1963', 'Fundación', 'Nace Inversiones Campagna, una empresa familiar al servicio del productor llanero.', 'sede-fachada.jpg'],
+  ['Oficio', 'Importación desde Brasil', 'Traemos repuestos y equipos difíciles de conseguir en el país.', 'historia-importacion.jpg'],
+  ['Alianzas', 'Agente autorizado exclusivo', 'Representamos en Venezuela a Marchesan Tatu, Colombo Aemco, Vicon y Lumagi.', 'historia-recepcion.jpg'],
+  ['2024', 'Ahora somos Rialto 7', 'Nuevo nombre e imagen, con los valores de siempre.', 'historia-familia.jpg'],
+  [String(anioActual), 'Catálogo en línea', 'Existencias, precios y cotizaciones desde la finca.', 'campo-1.webp'],
+];
+const pilares = [
+  ['escudo', 'Confianza', 'Más de seis décadas en manos de la misma familia.'],
+  ['usuarios', 'Atención cercana', 'Te atiende gente del llano que conoce tu trabajo.'],
+  ['caja', 'Conocimiento de cada pieza', 'Te ayudamos a dar con el repuesto correcto.'],
+];
+
+const cabeceraHtml = `
+    <div class="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-14">
+        <div>
+            <p class="flex items-center gap-3 text-xs font-bold uppercase tracking-[0.18em] text-white/80">
+                <span class="h-0.5 w-8 bg-sol" aria-hidden="true"></span> Nuestra historia
+            </p>
+            <h1 class="titular mt-4 max-w-3xl text-4xl sm:text-5xl lg:text-[3.25rem]">Desde 1963 junto al <em>productor llanero</em></h1>
+            <p class="mt-4 max-w-2xl text-lg text-white/85">Una empresa familiar de Valle de la Pascua: maquinaria agrícola y repuestos para que el campo siga trabajando.</p>
+        </div>
+
+        <ol class="relative rounded-[10px] border border-white/20 bg-noche/45 p-5 backdrop-blur-sm" aria-label="Los nombres de la empresa">
+            <li class="relative flex gap-4 pb-5">
+                <span class="relative z-10 mt-1 size-3.5 shrink-0 rounded-full border-2 border-white bg-noche" aria-hidden="true"></span>
+                <span><span class="cifra block text-sm font-bold text-white/70">1963</span><span class="block text-lg font-extrabold">Inversiones Campagna</span></span>
+            </li>
+            <li class="relative flex gap-4 pb-5">
+                <span class="relative z-10 mt-1.5 size-3.5 shrink-0" aria-hidden="true"></span>
+                <span class="text-sm italic text-white/75">La misma familia, el mismo oficio</span>
+            </li>
+            <li class="relative flex gap-4">
+                <span class="relative z-10 mt-1 size-3.5 shrink-0 rounded-full bg-sol" aria-hidden="true"></span>
+                <span><span class="cifra block text-sm font-bold text-white/70">2024</span><span class="block text-lg font-extrabold">Inversiones Rialto 7 C.A.</span></span>
+            </li>
+            <span class="absolute bottom-7 left-[1.66rem] top-7 w-px bg-white/35" aria-hidden="true"></span>
+        </ol>
+    </div>
+`;
+%>
+<%- include('./partials/layout-top', { titulo: 'Nuestra historia', cabeceraHtml }) %>
+
+<section aria-labelledby="t-historia" class="grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
+    <figure class="relative" data-revelar>
+        <img src="/img/portada/sede-fachada.jpg" alt="Fachada del Edificio Campagna, sede de Inversiones Rialto 7 en Valle de la Pascua" width="1600" height="1000" class="aspect-[16/10] w-full rounded-[10px] object-cover" loading="lazy">
+        <figcaption class="absolute -bottom-5 left-5 rounded-[8px] bg-rialto px-5 py-3 text-sm font-bold text-white shadow-[0_18px_40px_-20px_rgb(5_43_112/0.6)]">Edificio Campagna · Valle de la Pascua</figcaption>
+    </figure>
+    <div data-revelar style="--orden:1">
+        <h2 id="t-historia" class="titular subrayado text-4xl text-rialto sm:text-5xl">Una empresa <em>familiar</em> del llano guariqueño</h2>
+        <p class="mt-6 text-lg text-tinta-suave">Empezamos en 1963 como Inversiones Campagna. Hoy, como Inversiones Rialto 7 C.A., seguimos en manos de la familia fundadora y somos el único agente autorizado en Venezuela de cuatro marcas de maquinaria y repuestos.</p>
+    </div>
+</section>
+
+<section aria-labelledby="t-trayectoria" class="mt-16 lg:mt-20"
+         x-data="{
+            i: 0, n: <%= hitos.length %>,
+            ir(k) {
+                this.i = (k + this.n) % this.n;
+                const pista = this.$refs.pista, tarjeta = pista.children[this.i];
+                const destino = Math.min(tarjeta.offsetLeft - pista.offsetLeft, pista.scrollWidth - pista.clientWidth);
+                pista.scrollTo({ left: destino, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                setTimeout(() => { if (Math.abs(pista.scrollLeft - destino) > 4) pista.scrollLeft = destino; }, 600);
+            },
+            seguir() {
+                const pista = this.$refs.pista, x = (t) => t.offsetLeft - pista.offsetLeft;
+                const activa = pista.children[this.i];
+                if (x(activa) >= pista.scrollLeft - 8 && x(activa) + activa.offsetWidth <= pista.scrollLeft + pista.clientWidth + 8) return;
+                const k = [...pista.children].findIndex(t => x(t) >= pista.scrollLeft - 8);
+                if (k >= 0) this.i = k;
+            }
+         }"
+         @keydown.arrow-right.prevent="ir(i + 1)" @keydown.arrow-left.prevent="ir(i - 1)">
+    <div class="flex flex-wrap items-end justify-between gap-6" data-revelar>
+        <h2 id="t-trayectoria" class="titular subrayado text-4xl text-rialto sm:text-5xl">Nuestra trayectoria</h2>
+        <div class="flex items-center gap-3">
+            <div class="lobulo panel-tapa px-5 pb-3 pt-5" aria-hidden="true">
+                <p class="titular cifra text-5xl text-tierra"><span x-text="<%- JSON.stringify(hitos.map(x => x[0])).replace(/"/g, '&quot;') %>[i]"><%= hitos[0][0] %></span> <span class="text-2xl text-tinta-suave">/ <%= anioActual %></span></p>
+                <p class="mt-1 text-sm font-semibold text-tinta-suave">Año actual</p>
+            </div>
+            <button type="button" x-cloak class="grid size-14 place-items-center border-[1.5px] border-tinta bg-white hover:bg-tinta hover:text-white" @click="ir(i - 1)" aria-label="Momento anterior"><%- h.iconSvg('flecha-izq') %></button>
+            <button type="button" x-cloak class="grid size-14 place-items-center bg-tierra text-white hover:bg-tierra-oscura" @click="ir(i + 1)" aria-label="Momento siguiente"><%- h.iconSvg('flecha') %></button>
+        </div>
+    </div>
+
+    <div class="relative mt-8 hidden sm:block" x-cloak>
+        <div class="absolute inset-x-2 top-[0.6875rem] h-[3px] bg-linea" aria-hidden="true"></div>
+        <div class="absolute left-2 top-[0.6875rem] h-[3px] bg-tierra transition-[width] duration-500 ease-[var(--ease-salida)]"
+             :style="`width: calc((100% - 1rem) * ${i / (n - 1)})`" aria-hidden="true"></div>
+        <ol class="relative flex justify-between">
+            <% hitos.forEach(([cuando], k) => { %>
+                <li class="flex flex-col items-center">
+                    <button type="button" class="grid size-6 place-items-center rounded-full border-[3px] bg-agua transition-transform duration-300"
+                            :class="i >= <%= k %> ? 'border-tierra' : 'border-linea'" @click="ir(<%= k %>)" aria-label="Ir a <%= cuando %>">
+                        <span class="size-2.5 rounded-full" :class="i === <%= k %> ? 'bg-tierra' : (i > <%= k %> ? 'bg-tierra/40' : 'bg-transparent')"></span>
+                    </button>
+                    <span class="cifra mt-2 text-xs font-bold" :class="i === <%= k %> ? 'text-tierra' : 'text-tinta-suave'"><%= cuando %></span>
+                </li>
+            <% }) %>
+        </ol>
+    </div>
+
+    <ol x-ref="pista" @scroll.debounce.120ms="seguir()" tabindex="0" aria-label="Momentos de nuestra historia"
+        class="-mx-4 mt-6 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-4 px-4 pb-4 [scrollbar-width:none] sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:scroll-px-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
+        <% hitos.forEach(([cuando, titulo, texto, foto], k) => { %>
+            <li class="lobulo panel-tapa flex w-[82%] shrink-0 snap-start flex-col overflow-hidden p-6 pt-0 transition-[border-color,box-shadow] duration-300 sm:w-[46%] lg:w-[calc((100%-2rem)/3)]"
+                :class="i === <%= k %> && '!border-tierra shadow-[0_0_0_1px_var(--color-tierra)]'">
+                <img src="/img/portada/<%= foto %>" alt="<%= titulo %>" width="1000" height="750" loading="lazy"
+                     class="-mx-6 mb-5 aspect-[4/3] w-[calc(100%+3rem)] max-w-none object-cover">
+                <span class="font-rotulo text-lg self-start px-3 py-1 font-extrabold cifra transition-colors duration-300"
+                      :class="i === <%= k %> ? 'bg-tierra text-white' : 'bg-agua-honda text-tinta-suave'"><%= cuando %></span>
+                <h3 class="mt-4 font-rotulo text-2xl font-extrabold uppercase leading-tight"><%= titulo %></h3>
+                <p class="mt-2 text-tinta-suave"><%= texto %></p>
+                <div class="mt-auto flex items-center gap-3 pt-6">
+                    <span class="h-[3px] flex-1 overflow-hidden bg-agua-honda"><span class="block h-full bg-tierra transition-[width] duration-500" :style="`width: ${i === <%= k %> ? 100 : 0}%`"></span></span>
+                    <span class="cifra text-xs font-bold text-tinta-suave"><%= String(k + 1).padStart(2, '0') %></span>
+                </div>
+            </li>
+        <% }) %>
+    </ol>
+</section>
+
+<section aria-labelledby="t-pilares" class="mt-16 grid grid-cols-1 items-center gap-10 lg:mt-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-16">
+    <div>
+        <h2 id="t-pilares" class="titular subrayado text-4xl text-rialto sm:text-5xl" data-revelar>Lo que nos <em>define</em></h2>
+        <ul class="mt-8 grid gap-4">
+            <% pilares.forEach(([icono, titulo, texto], k) => { %>
+                <li class="lobulo tarjeta-viva flex items-start gap-5 p-5 sm:p-6" data-revelar style="--orden:<%= k %>">
+                    <span class="ruedo size-14 shrink-0"><%- h.iconSvg(icono, 'size-6 text-tierra') %></span>
+                    <div>
+                        <h3 class="text-xl font-black uppercase leading-tight"><%= titulo %></h3>
+                        <p class="mt-1 text-tinta-suave"><%= texto %></p>
+                    </div>
+                </li>
+            <% }) %>
+        </ul>
+    </div>
+    <figure class="relative" data-revelar style="--orden:1">
+        <img src="/img/portada/sede-equipo.jpg" alt="El equipo de Inversiones Rialto 7 celebrando el 63 aniversario en la tienda" width="1000" height="750" class="w-full rounded-[10px] object-cover" loading="lazy">
+        <figcaption class="absolute -bottom-6 right-6 rounded-[8px] bg-rialto px-6 py-4 text-white shadow-[0_18px_40px_-20px_rgb(5_43_112/0.6)]">
+            <span class="block text-4xl font-black leading-none cifra"><span data-contar="<%= anios %>"><%= anios %></span></span>
+            <span class="text-xs font-extrabold uppercase tracking-[0.08em]">años en la misma familia</span>
+        </figcaption>
+    </figure>
+</section>
+
+<section aria-labelledby="t-marcas" class="mt-20 lg:mt-24">
+    <div class="flex flex-wrap items-end justify-between gap-4" data-revelar>
+        <h2 id="t-marcas" class="titular subrayado text-4xl text-rialto sm:text-5xl">Agente autorizado <em>exclusivo</em> en Venezuela</h2>
+        <p class="max-w-sm text-tinta-suave">Repuestos y equipos originales, con el respaldo directo del fabricante.</p>
+    </div>
+
+    <ul class="mt-8 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <% marcas.forEach((marca, idx) => { %>
+            <li class="lobulo tarjeta-viva flex flex-col overflow-hidden p-3.5 sm:p-5" data-revelar style="--orden:<%= idx %>">
+                <div class="overflow-hidden rounded-[3px] ring-1 ring-tinta/10">
+                    <img src="/<%= marca.logo %>" alt="Logo de <%= marca.nombre %>"
+                         class="h-20 w-full sm:h-28 <%= marca.nombre === 'Marchesan Tatu' ? 'bg-[#173C8A] object-contain' : 'bg-white object-cover' %>">
+                </div>
+                <p class="mt-4 font-rotulo text-xl font-extrabold uppercase leading-tight sm:mt-5 sm:text-2xl"><%= marca.nombre %></p>
+                <% if (marca.categorias.length > 0) { %>
+                    <p class="mt-1 text-sm text-tinta-suave"><%= marca.categorias.join(' · ') %></p>
+                <% } %>
+                <a href="/catalogo?marca=<%= encodeURIComponent(marca.nombre) %>" class="enlace mt-auto inline-flex items-center gap-1.5 self-start pt-4 text-sm font-bold sm:pt-5 sm:text-base">
+                    <%= marca.productos ? `Ver ${marca.productos} ${marca.productos === 1 ? 'producto' : 'productos'}` : 'Ver productos' %>
+                    <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                </a>
+            </li>
+        <% }) %>
+    </ul>
+</section>
+
+<section aria-labelledby="t-visitanos" class="sobre-azul relative mt-16 flex flex-col gap-6 overflow-hidden rounded-[10px] bg-tierra-oscura p-7 text-white sm:flex-row sm:items-center sm:justify-between lg:mt-20 lg:p-10" data-revelar>
+    <%- include('./partials/arcos', { className: 'pointer-events-none absolute inset-y-0 right-0 h-full w-[28rem]' }) %>
+    <div class="relative">
+        <h2 id="t-visitanos" class="titular text-3xl">Visítanos o consulta desde tu finca</h2>
+        <p class="mt-2 flex items-start gap-1.5 text-white/80"><%- h.iconSvg('ubicacion', 'mt-0.5 size-5 shrink-0') %> Av. Las Industrias, Edificio Campagna, Valle de la Pascua, Guárico · <span class="whitespace-nowrap">RIF J-50668510-8</span></p>
+    </div>
+    <div class="relative flex shrink-0 flex-wrap gap-2">
+        <% const wa = h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, vi el portal de Rialto 7 y quiero hacer una consulta.'); if (wa) { %>
+            <a href="<%= wa %>" class="btn btn-linea-clara" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Escríbenos</a>
+        <% } %>
+        <a href="/catalogo" class="btn btn-sol">Ver el catálogo <span class="chip"><%- h.iconSvg('flecha', 'size-4 shrink-0') %></span></a>
+    </div>
+</section>
+<%- include('./partials/layout-bottom') %>

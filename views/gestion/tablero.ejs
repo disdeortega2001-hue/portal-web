@@ -1,0 +1,231 @@
+<%
+const m = metricas;
+const puedeAdmin = db.puedeAdministrar(usuario);
+const esDir = db.esDirectivo(usuario);
+const porVerificar = db.clientes.filter(c => c.id_usuario_solicitante !== null).length;
+const pagosPorVerificar = db.pagos.filter(p => p.estado === 'por_verificar').length;
+const hoy = new Date();
+const creditosPorRecordar = db.pedidos.filter(p => !p.deletedAt && p.a_credito && p.estado === 'confirmado' && p.estado_pago !== 'pagado' && p.credito_vence_en && p.credito_vence_en < hoy).length;
+const maximoTop = Math.max(1, ...(m.mas_vendidos.map(p => p.unidades)));
+%>
+<%- include('../partials/layout-top', { titulo: 'Tablero' }) %>
+
+<%- include('../partials/encabezado', {
+    titulo: 'Tablero',
+    subtituloHtml: `Actualizado: <span data-m="actualizado" class="cifra">${m.actualizado}</span>`,
+    accionesHtml: `
+      <a href="/gestion/pedidos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
+      ${puedeAdmin ? `<a href="/gestion/inventario" class="btn btn-linea">${h.iconSvg('caja', 'size-4')} Registrar entrada</a>
+      <a href="/admin/tasa" class="btn btn-linea">${h.iconSvg('moneda', 'size-4')} Tasa del día</a>` : ''}
+    `
+}) %>
+
+<div class="space-y-3 empty:hidden mb-6">
+    <% if (porVerificar > 0) { %>
+        <div class="aviso aviso-info flex-col sm:flex-row sm:items-center" role="status">
+            <%- h.iconSvg('usuario-check', 'size-6 shrink-0') %>
+            <div class="flex-1"><strong><%= porVerificar %> <%= porVerificar === 1 ? 'cuenta espera' : 'cuentas esperan' %> verificación.</strong>
+                Llama al teléfono de la ficha para confirmar que es la misma persona antes de darle acceso a su historial.</div>
+            <a href="/gestion/verificaciones" class="btn btn-linea btn-mini">Verificar cuentas</a>
+        </div>
+    <% } %>
+
+    <% if (!db.telefonoWhatsapp()) { %>
+        <div class="aviso aviso-atencion flex-col sm:flex-row sm:items-center" role="status">
+            <%- h.iconSvg('whatsapp', 'size-6 shrink-0') %>
+            <div class="flex-1"><strong>Los clientes todavía no pueden escribirte.</strong>
+                Falta el WhatsApp de atención.</div>
+            <% if (esDir) { %>
+                <a href="/admin/configuracion#telefono_whatsapp" class="btn btn-tierra btn-mini">Configurar WhatsApp</a>
+            <% } else { %>
+                <span class="text-sm font-semibold">Pídele al directivo que lo configure.</span>
+            <% } %>
+        </div>
+    <% } %>
+</div>
+
+<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+    <section class="lobulo order-1 overflow-hidden lg:order-2 lg:col-span-4" aria-labelledby="t-atender">
+        <h2 id="t-atender" class="seccion-titulo bg-rialto px-5 py-3.5 text-white">Por atender</h2>
+        <ul class="divide-y divide-linea">
+            <li>
+                <a href="/gestion/cotizaciones" class="fila-atender">
+                    <span class="cuenta-atender <%= m.cotizaciones.pendientes > 0 ? 'con-pendientes' : '' %>" data-m="cotizaciones.pendientes" data-contador><%= m.cotizaciones.pendientes %></span>
+                    <span class="min-w-0 flex-1"><span class="block font-bold">Cotizaciones pendientes</span>
+                        <span class="apoyo block text-sm"><span data-m="cotizaciones.atrasadas" class="cifra"><%= m.cotizaciones.atrasadas %></span> con más de 24 h</span></span>
+                    <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                </a>
+            </li>
+            <% if (puedeAdmin) { %>
+                <li>
+                    <a href="/gestion/pagos" class="fila-atender">
+                        <span class="cuenta-atender <%= pagosPorVerificar > 0 ? 'con-pendientes' : '' %>"><%= pagosPorVerificar %></span>
+                        <span class="min-w-0 flex-1 font-bold">Pagos por verificar</span>
+                        <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                    </a>
+                </li>
+                <li>
+                    <a href="/gestion/creditos?estado=por_recordar" class="fila-atender">
+                        <span class="cuenta-atender <%= creditosPorRecordar > 0 ? 'con-pendientes' : '' %>"><%= creditosPorRecordar %></span>
+                        <span class="min-w-0 flex-1 font-bold">Créditos vencidos</span>
+                        <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                    </a>
+                </li>
+            <% } %>
+            <li>
+                <a href="/gestion/inventario?bajo_stock=1" class="fila-atender">
+                    <span class="cuenta-atender <%= m.stock.bajo > 0 ? 'con-pendientes' : '' %>" data-m="stock.bajo" data-contador><%= m.stock.bajo %></span>
+                    <span class="min-w-0 flex-1"><span class="block font-bold">Productos con bajo stock</span>
+                        <span class="apoyo block text-sm">Umbral: <span data-m="stock.umbral" class="cifra"><%= m.stock.umbral %></span> unidades</span></span>
+                    <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                </a>
+            </li>
+            <li>
+                <a href="/gestion/inventario?bajo_stock=1" class="fila-atender">
+                    <span class="cuenta-atender <%= m.stock.agotados > 0 ? 'con-pendientes' : '' %>" data-m="stock.agotados" data-contador><%= m.stock.agotados %></span>
+                    <span class="min-w-0 flex-1 font-bold">Productos agotados</span>
+                    <%- h.iconSvg('flecha', 'size-4 shrink-0') %>
+                </a>
+            </li>
+        </ul>
+    </section>
+
+    <section class="lobulo order-2 lg:order-1 lg:col-span-8" aria-labelledby="t-ventas">
+        <dl class="grid divide-y divide-linea border-b border-linea sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div class="p-5 xl:px-6">
+                <dt class="text-sm font-bold text-tinta-suave">Ventas de hoy</dt>
+                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra" data-m="ventas_hoy.total" data-formato="usd"><%= h.formatUsd(m.ventas_hoy.total) %></dd>
+                <dd class="apoyo mt-1 text-sm"><span data-m="ventas_hoy.pedidos" class="cifra"><%= m.ventas_hoy.pedidos %></span> pedidos confirmados</dd>
+            </div>
+            <div class="p-5 xl:px-6">
+                <dt class="text-sm font-bold text-tinta-suave">Ventas del mes</dt>
+                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra" data-m="ventas_mes.total" data-formato="usd"><%= h.formatUsd(m.ventas_mes.total) %></dd>
+                <dd class="apoyo mt-1 text-sm"><span data-m="ventas_mes.pedidos" class="cifra"><%= m.ventas_mes.pedidos %></span> pedidos confirmados</dd>
+            </div>
+            <div class="p-5 xl:px-6">
+                <dt class="text-sm font-bold text-tinta-suave">Conversión del mes</dt>
+                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra"><span data-m="cotizaciones.conversion_mes"><%= h.formatNumVe(m.cotizaciones.conversion_mes, 1) %></span> %</dd>
+                <dd class="apoyo mt-1 text-sm">de las cotizaciones terminó en pedido</dd>
+            </div>
+        </dl>
+        <div class="p-5 xl:p-6">
+            <h2 id="t-ventas" class="font-bold">Ventas de los últimos <span class="sm:hidden">14</span><span class="hidden sm:inline">30</span> días (USD)</h2>
+            <div class="grafico relative mt-3 h-64"><canvas id="grafico-ventas" aria-label="Gráfico de ventas diarias" role="img"></canvas></div>
+            <p class="apoyo mt-2 text-sm" data-sin-graficos hidden>No se pudo cargar el gráfico. Las cifras de arriba están al día.</p>
+        </div>
+    </section>
+
+    <section class="lobulo order-4 p-5 lg:order-3 lg:col-span-6 xl:p-6" aria-labelledby="t-top">
+        <h2 id="t-top" class="seccion-titulo">Más vendidos del mes</h2>
+        <ol id="lista-top" class="mt-4 space-y-4">
+            <% for (const p of m.mas_vendidos) { %>
+                <li>
+                    <div class="flex items-baseline justify-between gap-3">
+                        <span class="min-w-0"><span class="codigo"><%= p.codigo %></span> <span class="apoyo text-sm"><%= p.nombre %></span></span>
+                        <span class="shrink-0 font-bold cifra"><%= p.unidades %> und.</span>
+                    </div>
+                    <div class="mt-1.5 h-2 rounded-[2px] bg-agua-honda"><div class="h-full rounded-[2px] bg-tierra" style="width: <%= Math.round(p.unidades / maximoTop * 100) %>%"></div></div>
+                </li>
+            <% } %>
+        </ol>
+        <p class="apoyo mt-4" id="sin-ventas" <%- m.mas_vendidos.length > 0 ? 'hidden' : '' %>>Aún no hay ventas confirmadas este mes.</p>
+    </section>
+
+    <section class="lobulo order-3 p-5 lg:order-4 lg:col-span-6 xl:p-6" aria-labelledby="t-alertas">
+        <h2 id="t-alertas" class="seccion-titulo">Alertas de inventario</h2>
+        <ul id="tabla-alertas" class="mt-3 divide-y divide-linea">
+            <% if (m.stock.alertas.length === 0) { %>
+                <li class="apoyo py-2.5">Sin alertas: todo el inventario está sobre el umbral.</li>
+            <% } else { %>
+                <% for (const p of m.stock.alertas) { %>
+                    <li class="flex items-center justify-between gap-3 py-2.5">
+                        <span class="min-w-0"><span class="block"><%= p.nombre %></span><span class="codigo block"><%= p.codigo_fabrica %></span></span>
+                        <% if (p.stock === 0) { %><span class="estado estado-agotado shrink-0">Agotado</span>
+                        <% } else { %><span class="estado estado-bajo shrink-0 cifra">Bajo stock: <%= p.stock %></span><% } %>
+                    </li>
+                <% } %>
+            <% } %>
+        </ul>
+    </section>
+</div>
+
+<script type="module" src="/build/graficos.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const URL_DATOS = '/gestion/tablero/datos';
+    const usd = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const decimal1 = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const valor = (obj, ruta) => ruta.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
+    const celular = window.matchMedia('(max-width: 639.98px)');
+    function escapar(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+    let graficoVentas = null;
+    function crearGrafico() {
+        return new Chart(document.getElementById('grafico-ventas'), {
+            type: 'bar',
+            data: { labels: [], datasets: [{ label: 'Ventas USD', data: [], backgroundColor: '#0d5192', hoverBackgroundColor: '#052b70', borderRadius: 3, borderSkipped: false, maxBarThickness: 22 }] },
+            options: {
+                maintainAspectRatio: false, animation: false,
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f1b2d', padding: 10, cornerRadius: 12, callbacks: { label: c => 'USD ' + usd.format(c.parsed.y) } } },
+                scales: { y: { beginAtZero: true, border: { display: false }, ticks: { callback: v => usd.format(v) } }, x: { grid: { display: false }, border: { color: '#0f1b2d' }, ticks: { maxTicksLimit: 8 } } }
+            }
+        });
+    }
+    if (window.Chart) {
+        graficoVentas = crearGrafico();
+    } else {
+        document.querySelectorAll('.grafico').forEach(el => el.hidden = true);
+        document.querySelectorAll('[data-sin-graficos]').forEach(el => el.hidden = false);
+    }
+
+    function pintar(m) {
+        document.querySelectorAll('[data-m]').forEach(function (el) {
+            const v = valor(m, el.dataset.m);
+            if (v === undefined) return;
+            el.textContent = el.dataset.formato === 'usd' ? 'USD ' + usd.format(v)
+                : (el.dataset.m === 'cotizaciones.conversion_mes' ? decimal1.format(v) : v);
+            if (el.hasAttribute('data-contador')) el.classList.toggle('con-pendientes', Number(v) > 0);
+        });
+        if (graficoVentas) {
+            const dias = celular.matches ? -14 : 0;
+            graficoVentas.data.labels = m.serie_ventas.etiquetas.slice(dias);
+            graficoVentas.data.datasets[0].data = m.serie_ventas.valores.slice(dias);
+            graficoVentas.update();
+        }
+        const maximo = Math.max(1, ...m.mas_vendidos.map(p => p.unidades));
+        document.getElementById('lista-top').innerHTML = m.mas_vendidos.map(p => '<li><div class="flex items-baseline justify-between gap-3"><span class="min-w-0"><span class="codigo">' + escapar(p.codigo)
+            + '</span> <span class="apoyo text-sm">' + escapar(p.nombre) + '</span></span><span class="shrink-0 font-bold cifra">' + p.unidades + ' und.</span></div>'
+            + '<div class="mt-1.5 h-2 rounded-[2px] bg-agua-honda"><div class="h-full rounded-[2px] bg-tierra" style="width: ' + Math.round(p.unidades / maximo * 100) + '%"></div></div></li>').join('');
+        document.getElementById('sin-ventas').hidden = m.mas_vendidos.length > 0;
+        document.getElementById('tabla-alertas').innerHTML = m.stock.alertas.length
+            ? m.stock.alertas.map(p => '<li class="flex items-center justify-between gap-3 py-2.5"><span class="min-w-0"><span class="block">' + escapar(p.nombre)
+                + '</span><span class="codigo block">' + escapar(p.codigo_fabrica) + '</span></span>'
+                + (p.stock === 0 ? '<span class="estado estado-agotado shrink-0">Agotado</span>' : '<span class="estado estado-bajo shrink-0 cifra">Bajo stock: ' + p.stock + '</span>') + '</li>').join('')
+            : '<li class="apoyo py-2.5">Sin alertas: todo el inventario está sobre el umbral.</li>';
+    }
+
+    let ultimas = <%- JSON.stringify(metricas) %>;
+    pintar(ultimas);
+    if (graficoVentas && document.fonts) {
+        document.fonts.load('13px "Raleway Variable"').then(function () {
+            graficoVentas.destroy();
+            graficoVentas = crearGrafico();
+            pintar(ultimas);
+        });
+    }
+    celular.addEventListener('change', function () { pintar(ultimas); });
+
+    let intervalo = null;
+    async function refrescar() {
+        try {
+            const r = await fetch(URL_DATOS, { headers: { 'Accept': 'application/json' } });
+            if (r.ok) { ultimas = await r.json(); pintar(ultimas); }
+        } catch (e) {}
+    }
+    function iniciar() { if (!intervalo) intervalo = setInterval(refrescar, 60000); }
+    function detener() { clearInterval(intervalo); intervalo = null; }
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { detener(); } else { refrescar(); iniciar(); } });
+    iniciar();
+});
+</script>
+<%- include('../partials/layout-bottom') %>

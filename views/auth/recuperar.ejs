@@ -1,0 +1,21 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Recuperar contraseña</h1>
+  <p class="mt-2 text-white/80">Si olvidaste tu contraseña, ingresa tu cédula, RIF o correo registrado.</p>
+`;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+%>
+<%- include('../partials/layout-top', { titulo: 'Recuperar contraseña', cabeceraHtml }) %>
+
+<div class="mx-auto max-w-md">
+    <form method="POST" action="/recuperar-contrasena" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
+        <div>
+            <label for="usuario" class="etiqueta">Cédula, RIF o correo *</label>
+            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo" required autofocus placeholder="Ej. V-12345678">
+        </div>
+        <button class="btn btn-tierra btn-grande w-full">Enviar instrucciones <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+    </form>
+    <p class="mt-5 text-center"><a href="/ingresar" class="enlace">Volver a ingresar</a></p>
+</div>
+
+<%- include('../partials/layout-bottom') %>

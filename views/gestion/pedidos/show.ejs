@@ -1,0 +1,142 @@
+<%
+const puedeAdmin = db.puedeAdministrar(usuario);
+const abonado = db.abonadoUsd(pedido);
+const saldo = db.saldoUsd(pedido);
+const saldoBs = db.saldoBs(pedido);
+%>
+<%- include('../../partials/layout-top', { titulo: pedido.codigo }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/pedidos',
+    volverTexto: 'Pedidos',
+    titulo: pedido.codigo,
+    subtituloHtml: `
+      <span class="estado estado-${pedido.estado}">${pedido.estado}</span>
+      <span class="estado estado-${pedido.estado_pago}">${pedido.estado_pago.replace('_', ' ')}</span>
+      ${pedido.entregado_en ? `<span class="estado estado-entregado">${pedido.entrega === 'envio' ? 'Entregado' : 'Retirado'}</span>` : ''}
+      · <span class="cifra">${h.formatFechaHora(pedido.fecha)}</span>
+    `,
+    accionesHtml: `<a href="/gestion/pedidos/${pedido.id}/comprobante" target="_blank" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} Comprobante</a>`
+}) %>
+
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div class="space-y-6">
+        <div class="lobulo p-5">
+            <h2 class="seccion-titulo">Cliente y entrega</h2>
+            <p class="mt-2 font-bold"><a href="/gestion/clientes/<%= cliente.id %>" class="enlace"><%= cliente.nombre %></a> · <span class="cifra"><%= cliente.identificacion %></span></p>
+            <p class="apoyo text-sm cifra"><%= cliente.telefono %> · <%= cliente.direccion %></p>
+            <p class="mt-2 text-sm"><strong>Entrega:</strong> <%= pedido.entrega === 'envio' ? 'Envío a coordinar' : 'Retiro en tienda' %> · <strong>Origen:</strong> <%= pedido.origen %><%= pedido.a_credito ? ' · A crédito' : '' %></p>
+            <% if (pedido.observaciones) { %><p class="mt-2 text-sm text-tinta-suave">Observaciones: <%= pedido.observaciones %></p><% } %>
+        </div>
+
+        <div class="lobulo overflow-hidden">
+            <table class="tabla">
+                <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Cant.</th><th class="text-right">P. Unit.</th><th class="text-right">Subtotal</th></tr></thead>
+                <tbody>
+                    <% for (const d of detalles) { %>
+                        <tr>
+                            <td class="codigo"><%= d.producto.codigo_fabrica %></td>
+                            <td><%= d.producto.nombre %></td>
+                            <td class="text-right cifra"><%= d.cantidad %></td>
+                            <td class="text-right cifra"><%= h.formatUsd(d.precio_unitario) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(d.subtotal) %></td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <% if (pedido.estado !== 'anulado') { %>
+            <div class="lobulo space-y-5 p-5">
+                <h2 class="seccion-titulo">Acciones</h2>
+                <div class="flex flex-wrap gap-3">
+                    <% if (pedido.estado === 'pendiente') { %>
+                        <form method="POST" action="/gestion/pedidos/<%= pedido.id %>/confirmar" data-confirmar="¿Confirmar venta y descontar inventario?">
+                            <button class="btn btn-sol">Confirmar venta</button>
+                        </form>
+                    <% } %>
+                    <% if (pedido.estado === 'confirmado' && !pedido.entregado_en) { %>
+                        <form method="POST" action="/gestion/pedidos/<%= pedido.id %>/entregar" class="flex flex-wrap items-end gap-2">
+                            <div>
+                                <label for="recibido_por" class="etiqueta">Recibido por *</label>
+                                <input type="text" id="recibido_por" name="recibido_por" class="campo" required placeholder="Nombre de quien retira" value="<%= cliente.nombre %>">
+                            </div>
+                            <div>
+                                <label for="recibido_por_identificacion_num" class="etiqueta">Cédula</label>
+                                <div class="flex gap-1.5">
+                                    <select id="recibido_por_identificacion_tipo" name="recibido_por_identificacion_tipo" class="campo !w-20 shrink-0" data-tipo-documento="#recibido_por_identificacion_num">
+                                        <% for (const v of ['V', 'E', 'J', 'G']) { %><option value="<%= v %>"><%= v %></option><% } %>
+                                    </select>
+                                    <input type="text" id="recibido_por_identificacion_num" name="recibido_por_identificacion_num" class="campo cifra w-36" data-solo-numeros inputmode="numeric" pattern="[0-9]{6,9}" minlength="6" maxlength="9" placeholder="12345678">
+                                </div>
+                            </div>
+                            <button class="btn btn-tierra">Marcar entregado</button>
+                        </form>
+                    <% } %>
+                </div>
+
+                <% if (puedeAdmin && saldo > 0.01) { %>
+                    <form method="POST" action="/gestion/pedidos/<%= pedido.id %>/pagos" class="border-t border-linea pt-4 grid gap-3 sm:grid-cols-4 items-end">
+                        <div>
+                            <label for="metodo" class="etiqueta">Registrar pago / abono</label>
+                            <select id="metodo" name="metodo" class="campo">
+                                <% for (const [k, m] of Object.entries(h.METODOS_PAGO)) { %>
+                                    <option value="<%= k %>"><%= m.nombre %> (<%= m.moneda %>)</option>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="monto" class="etiqueta">Monto</label>
+                            <input type="number" id="monto" name="monto" step="0.01" min="0.01" max="99999999" value="<%= pedido.moneda_pago === 'VES' ? saldoBs : saldo %>" class="campo cifra" data-solo-decimal required>
+                        </div>
+                        <div>
+                            <label for="referencia" class="etiqueta">Referencia</label>
+                            <input type="text" id="referencia" name="referencia" class="campo cifra" placeholder="Opcional">
+                        </div>
+                        <button class="btn btn-tierra">Registrar pago</button>
+                    </form>
+                <% } %>
+
+                <form method="POST" action="/gestion/pedidos/<%= pedido.id %>/anular" class="border-t border-linea pt-4 flex flex-wrap gap-2" data-confirmar="¿Anular este pedido? Si ya estaba confirmado, el inventario será devuelto.">
+                    <input type="text" name="motivo" class="campo max-w-sm" placeholder="Motivo de anulación" required minlength="4">
+                    <button class="btn btn-linea !border-coral-tinta !text-coral-tinta">Anular pedido</button>
+                </form>
+            </div>
+        <% } %>
+
+        <% if (pagos.length > 0) { %>
+            <div class="lobulo p-5">
+                <h2 class="seccion-titulo">Pagos</h2>
+                <ul class="mt-3 divide-y divide-linea">
+                    <% for (const p of pagos) { %>
+                        <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                            <div>
+                                <p class="font-bold"><%= h.METODOS_PAGO[p.metodo]?.nombre || p.metodo %> · <span class="cifra"><%= p.moneda === 'USD' ? h.formatUsd(p.monto) : h.formatBs(p.monto) %></span> (<span class="cifra"><%= h.formatUsd(p.monto_usd) %></span>)</p>
+                                <p class="apoyo text-xs cifra"><%= h.formatFechaHora(p.fecha_pago) %><%= p.referencia ? ' · Ref. ' + p.referencia : '' %></p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="estado estado-<%= p.estado %>"><%= p.estado.replace('_', ' ') %></span>
+                                <% if (puedeAdmin && p.estado === 'por_verificar') { %>
+                                    <form method="POST" action="/gestion/pagos/<%= p.id %>/verificar"><button class="btn btn-sol btn-mini">Verificar</button></form>
+                                    <form method="POST" action="/gestion/pagos/<%= p.id %>/rechazar" class="flex gap-1">
+                                        <input type="text" name="motivo" class="campo !py-1 !text-xs w-32" placeholder="Motivo" required>
+                                        <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Rechazar</button>
+                                    </form>
+                                <% } %>
+                            </div>
+                        </li>
+                    <% } %>
+                </ul>
+            </div>
+        <% } %>
+    </div>
+
+    <div class="space-y-4 lg:sticky lg:top-6 lg:self-start">
+        <%- include('../../partials/resumen', { r: pedido }) %>
+        <div class="lobulo p-4 text-sm cifra space-y-1">
+            <div class="flex justify-between"><span>Abonado:</span><strong class="text-tierra"><%= h.formatUsd(abonado) %></strong></div>
+            <div class="flex justify-between"><span>Saldo pendiente:</span><strong><%= h.formatUsd(saldo) %></strong></div>
+        </div>
+    </div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

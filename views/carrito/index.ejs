@@ -1,0 +1,141 @@
+<%
+const pasos = ['Elegir', 'Revisar', 'Enviar'];
+const cabeceraHtml = `
+  <h1 class="titular text-5xl sm:text-6xl">Mi cotización</h1>
+  <ol class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2" aria-label="Pasos de la cotización">
+    ${pasos.map((paso, i) => `
+      <li class="flex items-center gap-2 ${i === 0 ? 'text-white/70' : 'text-white'}" ${i === 1 ? 'aria-current="step"' : ''}>
+        <span class="ruedo size-8 text-sm ${i === 1 ? '!border-sol !bg-sol' : ''}">${i === 0 ? h.iconSvg('check', 'size-4') : (i + 1)}</span>
+        <span class="font-rotulo text-lg font-bold uppercase tracking-wide">${paso}</span>
+        ${i < pasos.length - 1 ? '<span class="h-0.5 w-6 bg-white/40 sm:w-10" aria-hidden="true"></span>' : ''}
+      </li>
+    `).join('')}
+  </ol>
+  <p class="mt-4 text-white/80">Cómprala ahora con tu cuenta, o envíala como cotización sin registrarte: un vendedor confirma la existencia y te escribe.</p>
+`;
+const rec = typeof recordado !== 'undefined' && recordado ? recordado : null;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+const esPersonal = db.esPersonal(usuario);
+%>
+<%- include('../partials/layout-top', { titulo: 'Mi cotización', cabeceraHtml }) %>
+
+<% if (resumen.lineas.length === 0) { %>
+    <div class="lobulo panel-tapa px-6 py-12 sm:px-12">
+        <h2 class="titular text-4xl">Tu cotización está vacía</h2>
+        <p class="mt-3 max-w-lg text-tinta-suave">Busca el repuesto por su código o por el modelo de tu maquinaria y tócalo en «Agregar».</p>
+        <a href="/catalogo" class="btn btn-tierra mt-6">Ir al catálogo <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></a>
+    </div>
+<% } else { %>
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10">
+    <div>
+        <ul class="lobulo divide-y divide-linea">
+            <% for (const linea of resumen.lineas) { %>
+                <% const producto = linea.producto; const disp = db.disponibleDeProducto(producto); %>
+                <li class="p-4 sm:p-5" id="linea-<%= producto.id %>">
+                    <div class="flex justify-between gap-4">
+                        <div class="min-w-0">
+                            <span class="font-rotulo text-xl font-extrabold uppercase text-tierra cifra"><%= producto.codigo_fabrica %></span>
+                            <div class="mt-0.5 text-[1.0625rem] font-semibold"><a href="/productos/<%= producto.id %>" class="hover:text-tierra"><%= producto.nombre %></a></div>
+                            <div class="apoyo text-sm cifra"><%= h.formatUsd(linea.precio_unitario) %> c/u · hay <%= disp %></div>
+                        </div>
+                        <div class="font-rotulo text-2xl font-extrabold whitespace-nowrap cifra"><%= h.formatUsd(linea.subtotal) %></div>
+                    </div>
+                    <div class="mt-3 flex items-center justify-between gap-3">
+                        <form method="POST" action="/carrito/<%= producto.id %>?_method=PATCH" class="flex h-12 items-stretch border-[1.5px] border-tinta bg-white" data-cantidad>
+                            <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Actualizar</button>
+                            <button type="submit" name="ajuste" value="-1" class="grid w-11 place-items-center hover:bg-agua" aria-label="<%= linea.cantidad === 1 ? 'Quitar' : 'Una unidad menos de' %> <%= producto.nombre %>">
+                                <%- h.iconSvg(linea.cantidad === 1 ? 'papelera' : 'menos') %>
+                            </button>
+                            <label class="sr-only" for="cant-<%= producto.id %>">Cantidad de <%= producto.nombre %></label>
+                            <input type="number" id="cant-<%= producto.id %>" name="cantidad" value="<%= linea.cantidad %>" min="1" max="<%= disp %>" inputmode="numeric"
+                                   class="w-14 border-x border-linea bg-transparent text-center font-rotulo text-xl font-extrabold cifra focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none">
+                            <button type="submit" name="ajuste" value="1" class="grid w-11 place-items-center hover:bg-agua disabled:opacity-40" aria-label="Una unidad más de <%= producto.nombre %>" <%= linea.cantidad >= disp ? 'disabled' : '' %>>
+                                <%- h.iconSvg('mas') %>
+                            </button>
+                        </form>
+                        <span class="apoyo hidden text-sm sm:inline cifra">de <%= disp %> disponibles</span>
+                        <% if (linea.cantidad > 1) { %>
+                            <form method="POST" action="/carrito/<%= producto.id %>?_method=DELETE" class="ml-auto sm:ml-0">
+                                <button class="enlace-peligro text-sm" data-cargando="Quitando…">Quitar</button>
+                            </form>
+                        <% } %>
+                    </div>
+                </li>
+            <% } %>
+        </ul>
+        <form method="POST" action="/carrito?_method=DELETE" class="mt-6" data-confirmar="¿Quitar todos los productos de tu cotización?">
+            <button class="enlace-peligro text-sm" data-cargando="Vaciando…">Vaciar cotización</button>
+        </form>
+    </div>
+
+    <div class="space-y-5 lg:sticky lg:top-6 lg:self-start">
+        <form method="POST" action="/carrito/moneda" class="lobulo p-3" aria-label="Moneda de pago">
+            <p class="px-1 text-sm font-bold">¿Cómo piensas pagar?</p>
+            <div class="mt-2 grid grid-cols-2 gap-2">
+                <% for (const [valor, texto, nota] of [['USD', 'En dólares', 'IGTF 3 %'], ['VES', 'En bolívares', 'IVA 16 %']]) { %>
+                    <button name="moneda" value="<%= valor %>" class="rounded-[6px] border px-3 py-2 text-left <%= resumen.moneda_pago === valor ? 'border-tierra bg-tierra text-white' : 'border-linea bg-white hover:border-tierra' %>" <%- resumen.moneda_pago === valor ? 'aria-pressed="true"' : '' %>>
+                        <span class="block font-extrabold"><%= texto %></span><span class="block text-xs opacity-80"><%= nota %></span>
+                    </button>
+                <% } %>
+            </div>
+        </form>
+        <%- include('../partials/resumen', { r: resumen }) %>
+
+        <% if (!esPersonal) { %>
+            <div class="lobulo space-y-3 p-4 sm:p-5">
+                <a href="/comprar" class="btn btn-tierra btn-grande w-full">Comprar ahora <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></a>
+                <p class="apoyo text-sm">Pago Móvil, transferencia, Zelle, efectivo o punto de venta.<%= !usuario ? ' No necesitas crear cuenta.' : '' %></p>
+            </div>
+            <p class="flex items-center gap-3 text-sm font-bold uppercase tracking-[0.08em] text-tinta-suave" aria-hidden="true"><span class="h-px flex-1 bg-linea"></span>o pide una cotización<span class="h-px flex-1 bg-linea"></span></p>
+        <% } %>
+        <p class="apoyo text-sm">Montos calculados por el sistema. Los precios quedan fijos cuando envías la cotización.</p>
+
+        <% if (rec) { %>
+            <form id="olvidar-datos" method="POST" action="/mis-datos?_method=DELETE" data-confirmar="¿Borrar tus datos de este teléfono?"></form>
+        <% } %>
+
+        <form method="POST" action="/cotizaciones" class="needs-validation space-y-5" novalidate>
+            <% if (cliente) { %>
+                <div class="lobulo panel-tapa p-4 pt-6">
+                    <div class="font-bold"><%= cliente.nombre %></div>
+                    <div class="apoyo text-sm"><%= cliente.identificacion %> · <%= cliente.telefono %></div>
+                </div>
+            <% } else { %>
+                <div>
+                    <h2 class="seccion-titulo">Tus datos</h2>
+                    <% if (rec) { %>
+                        <p class="apoyo mt-1 text-sm">
+                            Usamos los datos que guardaste en este teléfono; revísalos antes de enviar.
+                            <button type="submit" form="olvidar-datos" class="enlace">¿No eres <%= rec.nombre || 'tú' %>? Borrar mis datos</button>
+                        </p>
+                    <% } else { %>
+                        <p class="apoyo mt-1 text-sm">¿Ya tienes cuenta? <a href="/ingresar" class="enlace">Ingresa</a> para no escribirlos de nuevo.</p>
+                    <% } %>
+                </div>
+                <%- include('../partials/campos-cliente', { recordado: rec, angosto: true }) %>
+                <label class="flex cursor-pointer gap-3">
+                    <input type="checkbox" name="recordar" value="1" id="recordar" class="mt-0.5" <%= (oldVals.recordar || rec) ? 'checked' : '' %>>
+                    <span><span class="font-semibold">Recordar mis datos en este teléfono</span>
+                        <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el teléfono es prestado.</span></span>
+                </label>
+            <% } %>
+            <div>
+                <label for="observaciones" class="etiqueta">Observaciones (opcional)</label>
+                <textarea id="observaciones" name="observaciones" class="campo" rows="2" maxlength="500" placeholder="Ej. necesito entrega en la finca"><%= oldVals.observaciones || '' %></textarea>
+            </div>
+            <button class="btn btn-linea btn-grande w-full" data-cargando="Enviando cotización…">Enviar cotización <span class="chip"><%- h.iconSvg('enviar', 'size-4') %></span></button>
+        </form>
+    </div>
+</div>
+<% } %>
+
+<script>
+document.querySelectorAll('form[data-cantidad]').forEach(function (form) {
+    const campo = form.querySelector('input[name="cantidad"]');
+    let enviado = false;
+    function enviar() { if (!enviado && campo.checkValidity()) { enviado = true; form.requestSubmit(); } }
+    campo.addEventListener('change', enviar);
+    campo.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); enviar(); } });
+});
+</script>
+<%- include('../partials/layout-bottom') %>

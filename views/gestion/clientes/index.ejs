@@ -1,0 +1,36 @@
+<%- include('../../partials/layout-top', { titulo: 'Clientes' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Clientes',
+    subtituloHtml: 'Directorio de clientes registrados y compradores del mostrador.',
+    accionesHtml: `<a href="/gestion/clientes/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo cliente</a>`
+}) %>
+
+<form method="GET" action="/gestion/clientes" class="mb-5 flex flex-wrap gap-2">
+    <input type="search" name="q" value="<%= q %>" class="campo max-w-sm" placeholder="Buscar por nombre o cédula/RIF">
+    <button class="btn btn-tierra">Buscar</button>
+</form>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead><tr><th>Identificación</th><th>Nombre</th><th>Teléfono</th><th>Crédito</th><th class="text-right">Pedidos</th><th></th></tr></thead>
+        <tbody>
+            <% if (clientes.length === 0) { %>
+                <tr><td colspan="6" class="apoyo py-8 text-center">No se encontraron clientes.</td></tr>
+            <% } else { %>
+                <% for (const c of clientes) { %>
+                    <% const nPed = db.pedidos.filter(p => !p.deletedAt && p.id_cliente === c.id).length; %>
+                    <tr>
+                        <td class="codigo"><%= c.identificacion %></td>
+                        <td><a href="/gestion/clientes/<%= c.id %>" class="enlace font-bold"><%= c.nombre %></a></td>
+                        <td class="cifra"><%= c.telefono %></td>
+                        <td><%= c.credito_habilitado ? `Sí (${c.limite_credito ? h.formatUsd(c.limite_credito) : 'Sin límite'})` : 'No' %></td>
+                        <td class="text-right cifra"><%= nPed %></td>
+                        <td class="text-right"><a href="/gestion/clientes/<%= c.id %>/editar" class="btn btn-linea btn-mini">Editar</a></td>
+                    </tr>
+                <% } %>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

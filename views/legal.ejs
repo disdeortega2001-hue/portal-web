@@ -1,0 +1,16 @@
+<%
+const cabeceraHtml = `<h1 class="titular text-4xl sm:text-5xl">${h.escapeHtml(titulo)}</h1>`;
+%>
+<%- include('./partials/layout-top', { titulo, cabeceraHtml }) %>
+<article class="lobulo max-w-3xl space-y-5 p-6 sm:p-10">
+    <% if (tipo === 'privacidad') { %>
+        <h2 class="seccion-titulo">Política de privacidad</h2>
+        <p>Inversiones Rialto 7 C.A. (RIF J-50668510-8), con sede en Valle de la Pascua, Guárico, utiliza los datos suministrados (cédula o RIF, nombre, teléfono, dirección y correo electrónico opcional) exclusivamente para procesar cotizaciones, pedidos, facturación, entregas y atención al cliente.</p>
+        <p>Las cotizaciones enviadas como invitado se protegen mediante enlaces firmados. Solo el personal autorizado puede consultar las fichas de clientes.</p>
+    <% } else { %>
+        <h2 class="seccion-titulo">Términos de venta</h2>
+        <p>Los precios publicados se expresan en dólares estadounidenses (USD) y su equivalente referencial en bolívares (Bs.) a la tasa oficial BCV vigente del portal. Al enviar una cotización o pedido, los precios y la tasa quedan fijados en ese documento.</p>
+        <p>Los pagos en dólares aplican IGTF (3%) y los pagos en bolívares aplican IVA (16%), salvo implementos exentos de IVA. El despacho o retiro se coordina una vez verificado el pago.</p>
+    <% } %>
+</article>
+<%- include('./partials/layout-bottom') %>

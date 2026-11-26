@@ -1,0 +1,1150 @@
+import bcrypt from 'bcryptjs';
+import { calcularComercial, type LineaEntrada } from '../services/calculadora.ts';
+import { METODOS_PAGO, OPCIONES_CREDITO } from '../services/helpers.ts';
+import type {
+  Categoria,
+  Cliente,
+  ConfigEntry,
+  Cotizacion,
+  DetalleCotizacion,
+  DetallePedido,
+  MovimientoInventario,
+  Pago,
+  Pedido,
+  Producto,
+  RegistroCambio,
+  Reporte,
+  RolUsuario,
+  Usuario,
+} from '../types.ts';
+
+class Store {
+  usuarios: Usuario[] = [];
+  categorias: Categoria[] = [];
+  productos: Producto[] = [];
+  clientes: Cliente[] = [];
+  cotizaciones: Cotizacion[] = [];
+  detalleCotizaciones: DetalleCotizacion[] = [];
+  pedidos: Pedido[] = [];
+  detallePedidos: DetallePedido[] = [];
+  pagos: Pago[] = [];
+  movimientos: MovimientoInventario[] = [];
+  reportes: Reporte[] = [];
+  registros: RegistroCambio[] = [];
+  config: Map<string, ConfigEntry> = new Map();
+
+  private seq = {
+    usuario: 1,
+    categoria: 1,
+    producto: 1,
+    cliente: 1,
+    cotizacion: 1,
+    detCot: 1,
+    pedido: 1,
+    detPed: 1,
+    pago: 1,
+    mov: 1,
+    rep: 1,
+    reg: 1,
+  };
+
+  constructor() {
+    this.seed();
+  }
+
+  // ---- Config helpers ----
+  configValor(clave: string, def = ''): string {
+    return this.config.get(clave)?.valor ?? def;
+  }
+
+  setConfig(clave: string, valor: string, descripcion = '', date = new Date()): void {
+    const prev = this.config.get(clave);
+    this.config.set(clave, {
+      clave,
+      valor: String(valor),
+      descripcion: descripcion || prev?.descripcion || '',
+      updatedAt: date,
+    });
+  }
+
+  tasaCambio(): number {
+    return Math.max(0.0001, Number(this.configValor('tasa_cambio', '36.50')) || 36.5);
+  }
+
+  porcentajeIva(): number {
+    return Number(this.configValor('porcentaje_iva', '16')) || 16;
+  }
+
+  porcentajeIgtf(): number {
+    return Number(this.configValor('porcentaje_igtf', '3')) || 3;
+  }
+
+  umbralStockBajo(): number {
+    return Number(this.configValor('umbral_stock_bajo', '5')) || 5;
+  }
+
+  telefonoWhatsapp(): string {
+    return this.configValor('telefono_whatsapp', '');
+  }
+
+  metodosDisponibles(): Record<
+    string,
+    (typeof METODOS_PAGO)[string] & { datos: Record<string, string> }
+  > {
+    const out: Record<string, (typeof METODOS_PAGO)[string] & { datos: Record<string, string> }> = {};
+    for (const [clave, def] of Object.entries(METODOS_PAGO)) {
+      if (this.configValor(`${clave}_activo`, '1') !== '1') continue;
+      const datos: Record<string, string> = {};
+      for (const [cKey, label] of Object.entries(def.campos)) {
+        const val = this.configValor(cKey, '').trim();
+        if (val !== '') datos[label] = val;
+      }
+      out[clave] = { ...def, datos };
+    }
+    return out;
+  }
+
+  // ---- Role & User helpers ----
+  esPersonal(u?: Usuario | null): boolean {
+    return Boolean(u && ['vendedor', 'administrativo', 'directivo'].includes(u.rol));
+  }
+
+  puedeAdministrar(u?: Usuario | null): boolean {
+    return Boolean(u && ['administrativo', 'directivo'].includes(u.rol));
+  }
+
+  esDirectivo(u?: Usuario | null): boolean {
+    return Boolean(u && u.rol === 'directivo');
+  }
+
+  nombreRol(rol: RolUsuario): string {
+    return (
+      {
+        directivo: 'Directivo',
+        administrativo: 'Administrativo',
+        vendedor: 'Vendedor',
+        cliente: 'Cliente',
+      }[rol] || rol
+    );
+  }
+
+  registrarCambio(
+    actor: Usuario | string | null,
+    accion: string,
+    entidad: string,
+    detalle: string,
+    fecha = new Date()
+  ): void {
+    const id_usuario = typeof actor === 'object' && actor ? actor.id : null;
+    const usuario_nombre =
+      typeof actor === 'string'
+        ? actor
+        : actor
+          ? actor.nombre
+          : 'Sistema';
+    this.registros.unshift({
+      id: this.seq.reg++,
+      fecha,
+      id_usuario,
+      usuario_nombre,
+      accion,
+      entidad,
+      detalle,
+    });
+  }
+
+  // ---- Product & Stock helpers ----
+  productosActivos(): Producto[] {
+    return this.productos.filter((p) => !p.deletedAt && p.activo);
+  }
+
+  reservadoDeProducto(idProducto: number): number {
+    let total = 0;
+    for (const ped of this.pedidos) {
+      if (ped.deletedAt || ped.estado !== 'pendiente' || ped.origen !== 'portal') continue;
+      for (const det of this.detallePedidos) {
+        if (det.id_pedido === ped.id && det.id_producto === idProducto) {
+          total += det.cantidad;
+        }
+      }
+    }
+    return total;
+  }
+
+  disponibleDeProducto(p: Producto): number {
+    return Math.max(0, p.stock - this.reservadoDeProducto(p.id));
+  }
+
+  estadoStock(cantidad: number): 'agotado' | 'bajo' | 'disponible' {
+    if (cantidad <= 0) return 'agotado';
+    if (cantidad <= this.umbralStockBajo()) return 'bajo';
+    return 'disponible';
+  }
+
+  precioBolivares(precioUsd: number): number {
+    return Math.round(precioUsd * this.tasaCambio() * 100) / 100;
+  }
+
+  // ---- Quote & Order helpers ----
+  detallesDeCotizacion(idCot: number): (DetalleCotizacion & { producto: Producto })[] {
+    return this.detalleCotizaciones
+      .filter((d) => d.id_cotizacion === idCot)
+      .map((d) => ({
+        ...d,
+        producto: this.productos.find((p) => p.id === d.id_producto)!,
+      }))
+      .filter((d) => Boolean(d.producto));
+  }
+
+  detallesDePedido(idPed: number): (DetallePedido & { producto: Producto })[] {
+    return this.detallePedidos
+      .filter((d) => d.id_pedido === idPed)
+      .map((d) => ({
+        ...d,
+        producto: this.productos.find((p) => p.id === d.id_producto)!,
+      }))
+      .filter((d) => Boolean(d.producto));
+  }
+
+  pagosDePedido(idPed: number): Pago[] {
+    return this.pagos.filter((p) => p.id_pedido === idPed);
+  }
+
+  abonadoUsd(ped: Pedido): number {
+    const sum = this.pagos
+      .filter((p) => p.id_pedido === ped.id && p.estado === 'verificado')
+      .reduce((acc, p) => acc + p.monto_usd, 0);
+    return Math.round(sum * 100) / 100;
+  }
+
+  saldoUsd(ped: Pedido): number {
+    return Math.max(0, Math.round((ped.total - this.abonadoUsd(ped)) * 100) / 100);
+  }
+
+  saldoBs(ped: Pedido): number {
+    return Math.round(this.saldoUsd(ped) * this.tasaCambio() * 100) / 100;
+  }
+
+  deudaCreditoUsd(clienteId: number): number {
+    let sum = 0;
+    for (const ped of this.pedidos) {
+      if (
+        !ped.deletedAt &&
+        ped.a_credito &&
+        ped.id_cliente === clienteId &&
+        ped.estado !== 'anulado' &&
+        ped.estado_pago !== 'pagado'
+      ) {
+        sum += this.saldoUsd(ped);
+      }
+    }
+    return Math.round(sum * 100) / 100;
+  }
+
+  creditoTieneVencido(clienteId: number): boolean {
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    return this.pedidos.some(
+      (ped) =>
+        !ped.deletedAt &&
+        ped.a_credito &&
+        ped.id_cliente === clienteId &&
+        ped.estado === 'confirmado' &&
+        ped.estado_pago !== 'pagado' &&
+        ped.credito_vence_en &&
+        ped.credito_vence_en < hoy
+    );
+  }
+
+  creditoDisponibleUsd(cliente: Cliente): number | null {
+    if (cliente.limite_credito === null) return null;
+    return Math.max(0, Math.round((cliente.limite_credito - this.deudaCreditoUsd(cliente.id)) * 100) / 100);
+  }
+
+  creditoPermite(cliente: Cliente, montoUsd: number): boolean {
+    if (!cliente.credito_habilitado) return false;
+    if (this.creditoTieneVencido(cliente.id)) return false;
+    const disp = this.creditoDisponibleUsd(cliente);
+    if (disp === null) return true;
+    return montoUsd <= disp + 0.005;
+  }
+
+  // ---- Business Operations ----
+  crearCotizacion(
+    cliente: Cliente,
+    lineas: LineaEntrada[],
+    observaciones: string | null = null,
+    moneda: 'USD' | 'VES' = 'USD',
+    fecha = new Date()
+  ): Cotizacion {
+    const calculo = calcularComercial(lineas, moneda, {
+      tasaCambio: this.tasaCambio(),
+      porcentajeIva: this.porcentajeIva(),
+      porcentajeIgtf: this.porcentajeIgtf(),
+    });
+
+    const id = this.seq.cotizacion++;
+    const cot: Cotizacion = {
+      id,
+      codigo: 'COT-' + String(id).padStart(6, '0'),
+      id_cliente: cliente.id,
+      id_usuario: null,
+      fecha,
+      subtotal: calculo.subtotal,
+      monto_exento: calculo.monto_exento,
+      descuento: calculo.descuento,
+      moneda_pago: calculo.moneda_pago,
+      tipo_impuesto: calculo.tipo_impuesto,
+      porcentaje_impuesto: calculo.porcentaje_impuesto,
+      impuesto: calculo.impuesto,
+      total: calculo.total,
+      tasa_cambio: calculo.tasa_cambio,
+      total_bs: calculo.total_bs,
+      estado: 'pendiente',
+      observaciones,
+    };
+    this.cotizaciones.push(cot);
+
+    for (const l of calculo.lineas) {
+      this.detalleCotizaciones.push({
+        id: this.seq.detCot++,
+        id_cotizacion: cot.id,
+        id_producto: l.producto.id,
+        cantidad: l.cantidad,
+        precio_unitario: l.precio_unitario,
+        exento_iva: l.exento,
+        subtotal: l.subtotal,
+      });
+    }
+
+    return cot;
+  }
+
+  private registrarPedido(
+    idCliente: number,
+    vendedor: Usuario | null,
+    lineas: LineaEntrada[],
+    idCotizacion: number | null,
+    extra: Partial<Pedido>,
+    moneda: 'USD' | 'VES',
+    fecha = new Date()
+  ): Pedido {
+    const calculo = calcularComercial(lineas, moneda, {
+      tasaCambio: this.tasaCambio(),
+      porcentajeIva: this.porcentajeIva(),
+      porcentajeIgtf: this.porcentajeIgtf(),
+    });
+
+    const id = this.seq.pedido++;
+    const ped: Pedido = {
+      id,
+      codigo: 'PED-' + String(id).padStart(6, '0'),
+      id_cliente: idCliente,
+      id_usuario: vendedor?.id ?? null,
+      id_cotizacion: idCotizacion,
+      fecha,
+      fecha_confirmacion: null,
+      subtotal: calculo.subtotal,
+      monto_exento: calculo.monto_exento,
+      descuento: calculo.descuento,
+      moneda_pago: calculo.moneda_pago,
+      tipo_impuesto: calculo.tipo_impuesto,
+      porcentaje_impuesto: calculo.porcentaje_impuesto,
+      impuesto: calculo.impuesto,
+      total: calculo.total,
+      tasa_cambio: calculo.tasa_cambio,
+      total_bs: calculo.total_bs,
+      estado: 'pendiente',
+      origen: 'mostrador',
+      metodo_pago: null,
+      a_credito: false,
+      credito_vence_en: null,
+      ultimo_recordatorio_en: null,
+      estado_pago: 'sin_pago',
+      entrega: 'retiro',
+      entregado_en: null,
+      entregado_por: null,
+      recibido_por: null,
+      recibido_por_identificacion: null,
+      observaciones: null,
+      motivo_anulacion: null,
+      devolucion_motivo: null,
+      devolucion_solicitada_en: null,
+      deletedAt: null,
+      ...extra,
+    };
+    this.pedidos.push(ped);
+
+    for (const l of calculo.lineas) {
+      this.detallePedidos.push({
+        id: this.seq.detPed++,
+        id_pedido: ped.id,
+        id_producto: l.producto.id,
+        cantidad: l.cantidad,
+        precio_unitario: l.precio_unitario,
+        exento_iva: l.exento,
+        subtotal: l.subtotal,
+      });
+    }
+
+    return ped;
+  }
+
+  crearPedidoDesdeCotizacion(cot: Cotizacion, vendedor: Usuario, fecha = new Date()): Pedido {
+    if (cot.estado !== 'pendiente') {
+      throw new Error(`La cotización ${cot.codigo} ya fue ${cot.estado}.`);
+    }
+    const dets = this.detallesDeCotizacion(cot.id);
+    const lineas: LineaEntrada[] = dets.map((d) => ({
+      producto: d.producto,
+      precio: d.precio_unitario,
+      cantidad: d.cantidad,
+      exento: d.exento_iva,
+    }));
+
+    const ped = this.registrarPedido(
+      cot.id_cliente,
+      vendedor,
+      lineas,
+      cot.id,
+      { origen: 'cotizacion', observaciones: cot.observaciones },
+      cot.moneda_pago,
+      fecha
+    );
+
+    cot.estado = 'convertida';
+    cot.id_usuario = vendedor.id;
+    return ped;
+  }
+
+  crearPedidoDirecto(
+    cliente: Cliente,
+    items: { id_producto: number; cantidad: number }[],
+    vendedor: Usuario,
+    moneda: 'USD' | 'VES' = 'USD',
+    aCredito = false,
+    fecha = new Date()
+  ): Pedido {
+    const lineas: LineaEntrada[] = items.map((item) => {
+      const prod = this.productos.find((p) => p.id === item.id_producto && !p.deletedAt);
+      if (!prod) throw new Error('Producto no encontrado.');
+      return {
+        producto: prod,
+        precio: prod.precio,
+        cantidad: item.cantidad,
+        exento: prod.exento_iva,
+      };
+    });
+
+    if (aCredito) {
+      const calc = calcularComercial(lineas, moneda, {
+        tasaCambio: this.tasaCambio(),
+        porcentajeIva: this.porcentajeIva(),
+        porcentajeIgtf: this.porcentajeIgtf(),
+      });
+      if (!this.creditoPermite(cliente, calc.total)) {
+        throw new Error(`${cliente.nombre} no puede comprar este monto a crédito.`);
+      }
+    }
+
+    return this.registrarPedido(
+      cliente.id,
+      vendedor,
+      lineas,
+      null,
+      { origen: 'mostrador', a_credito: aCredito },
+      moneda,
+      fecha
+    );
+  }
+
+  crearPedidoEnLinea(
+    cliente: Cliente,
+    lineas: LineaEntrada[],
+    metodoPago: string,
+    entrega: 'retiro' | 'envio',
+    observaciones: string | null,
+    fecha = new Date()
+  ): Pedido {
+    for (const l of lineas) {
+      const disp = this.disponibleDeProducto(l.producto);
+      if (l.cantidad > disp) {
+        throw new Error(`Ya no hay suficiente existencia de ${l.producto.codigo_fabrica} (quedan ${disp}).`);
+      }
+    }
+
+    const esCredito = metodoPago === 'credito_usd' || metodoPago === 'credito_ves';
+    const moneda: 'USD' | 'VES' = esCredito
+      ? OPCIONES_CREDITO[metodoPago as keyof typeof OPCIONES_CREDITO].moneda
+      : METODOS_PAGO[metodoPago]?.moneda || 'USD';
+
+    return this.registrarPedido(
+      cliente.id,
+      null,
+      lineas,
+      null,
+      {
+        origen: 'portal',
+        metodo_pago: esCredito ? null : metodoPago,
+        a_credito: esCredito,
+        entrega,
+        observaciones,
+      },
+      moneda,
+      fecha
+    );
+  }
+
+  confirmarVenta(ped: Pedido, usuario: Usuario, fecha = new Date()): Pedido {
+    if (ped.estado !== 'pendiente') {
+      throw new Error(`El pedido ${ped.codigo} ya está ${ped.estado}.`);
+    }
+
+    const dets = this.detallesDePedido(ped.id);
+    const req = new Map<number, number>();
+    for (const d of dets) {
+      req.set(d.id_producto, (req.get(d.id_producto) || 0) + d.cantidad);
+    }
+
+    const faltantes: string[] = [];
+    for (const [idProd, cant] of req.entries()) {
+      const prod = this.productos.find((p) => p.id === idProd);
+      if (!prod || prod.stock < cant) {
+        faltantes.push(`${prod?.codigo_fabrica ?? '#' + idProd}: pedido ${cant}, disponible ${prod?.stock ?? 0}`);
+      }
+    }
+    if (faltantes.length > 0) {
+      throw new Error('Stock insuficiente. ' + faltantes.join('; ') + '.');
+    }
+
+    for (const [idProd, cant] of req.entries()) {
+      const prod = this.productos.find((p) => p.id === idProd)!;
+      const anterior = prod.stock;
+      prod.stock -= cant;
+      this.movimientos.push({
+        id: this.seq.mov++,
+        id_producto: prod.id,
+        tipo: 'salida',
+        cantidad: cant,
+        stock_anterior: anterior,
+        stock_nuevo: prod.stock,
+        motivo: `Venta del pedido ${ped.codigo}`,
+        id_pedido: ped.id,
+        fecha,
+        id_usuario: usuario.id,
+      });
+    }
+
+    ped.estado = 'confirmado';
+    ped.fecha_confirmacion = fecha;
+    ped.id_usuario = ped.id_usuario ?? usuario.id;
+    if (ped.a_credito) {
+      const cliente = this.clientes.find((c) => c.id === ped.id_cliente);
+      const dias = cliente?.plazo_credito_dias || 30;
+      const vence = new Date(fecha.getTime() + dias * 86400000);
+      ped.credito_vence_en = vence;
+    }
+
+    return ped;
+  }
+
+  anularPedido(ped: Pedido, usuario: Usuario | null, motivo: string | null = null, fecha = new Date()): Pedido {
+    if (ped.estado === 'anulado') {
+      throw new Error(`El pedido ${ped.codigo} ya está anulado.`);
+    }
+
+    if (ped.estado === 'confirmado') {
+      const dets = this.detallesDePedido(ped.id);
+      const dev = new Map<number, number>();
+      for (const d of dets) {
+        dev.set(d.id_producto, (dev.get(d.id_producto) || 0) + d.cantidad);
+      }
+      for (const [idProd, cant] of dev.entries()) {
+        const prod = this.productos.find((p) => p.id === idProd)!;
+        const anterior = prod.stock;
+        prod.stock += cant;
+        this.movimientos.push({
+          id: this.seq.mov++,
+          id_producto: prod.id,
+          tipo: 'entrada',
+          cantidad: cant,
+          stock_anterior: anterior,
+          stock_nuevo: prod.stock,
+          motivo: `Anulación del pedido ${ped.codigo}`,
+          id_pedido: ped.id,
+          fecha,
+          id_usuario: usuario?.id ?? null,
+        });
+      }
+    }
+
+    ped.estado = 'anulado';
+    ped.motivo_anulacion = motivo;
+    if (ped.estado_pago === 'pagado') {
+      ped.estado_pago = 'reembolsado';
+    }
+    return ped;
+  }
+
+  registrarMovimiento(
+    prod: Producto,
+    tipo: 'entrada' | 'salida' | 'ajuste',
+    cantidad: number,
+    motivo: string,
+    usuario: Usuario | null,
+    fecha = new Date()
+  ): MovimientoInventario {
+    const anterior = prod.stock;
+    let nuevo = anterior;
+    if (tipo === 'entrada') nuevo = anterior + cantidad;
+    else if (tipo === 'salida') {
+      if (anterior < cantidad) throw new Error(`Stock insuficiente de ${prod.codigo_fabrica}.`);
+      nuevo = anterior - cantidad;
+    } else {
+      nuevo = cantidad;
+    }
+    prod.stock = nuevo;
+    const mov: MovimientoInventario = {
+      id: this.seq.mov++,
+      id_producto: prod.id,
+      tipo,
+      cantidad,
+      stock_anterior: anterior,
+      stock_nuevo: nuevo,
+      motivo,
+      id_pedido: null,
+      fecha,
+      id_usuario: usuario?.id ?? null,
+    };
+    this.movimientos.push(mov);
+    return mov;
+  }
+
+  reportarPago(
+    ped: Pedido,
+    datos: { metodo?: string; referencia: string; fecha_pago: Date; monto: number; comprobante?: string | null },
+    fecha = new Date()
+  ): Pago {
+    if (ped.estado === 'anulado') throw new Error('No puedes reportar un pago sobre un pedido anulado.');
+    if (ped.estado_pago === 'pagado') throw new Error('Este pedido ya está pagado.');
+    if (ped.estado_pago === 'por_verificar') throw new Error('Ya hay un pago esperando verificación.');
+
+    const metodo = ped.a_credito ? datos.metodo || 'pago_movil' : ped.metodo_pago || 'pago_movil';
+    const moneda = METODOS_PAGO[metodo]?.moneda || 'USD';
+    const tasa = ped.a_credito ? this.tasaCambio() : ped.tasa_cambio;
+    const montoUsd = moneda === 'USD' ? datos.monto : Math.round((datos.monto / tasa) * 100) / 100;
+
+    const pago: Pago = {
+      id: this.seq.pago++,
+      id_pedido: ped.id,
+      metodo,
+      moneda,
+      monto: datos.monto,
+      monto_usd: montoUsd,
+      tasa_cambio: tasa,
+      referencia: datos.referencia,
+      fecha_pago: datos.fecha_pago || fecha,
+      comprobante: datos.comprobante || null,
+      estado: 'por_verificar',
+      motivo_rechazo: null,
+      id_usuario_registro: null,
+      id_usuario_verifico: null,
+      verificado_en: null,
+    };
+    this.pagos.push(pago);
+    ped.estado_pago = 'por_verificar';
+    return pago;
+  }
+
+  verificarPago(pago: Pago, usuario: Usuario, fecha = new Date()): void {
+    if (pago.estado !== 'por_verificar') throw new Error('Este pago ya fue procesado.');
+    pago.estado = 'verificado';
+    pago.id_usuario_verifico = usuario.id;
+    pago.verificado_en = fecha;
+
+    const ped = this.pedidos.find((p) => p.id === pago.id_pedido)!;
+    this.recalcularEstadoPago(ped);
+    if (ped.estado === 'pendiente' && (ped.estado_pago === 'pagado' || ped.a_credito)) {
+      this.confirmarVenta(ped, usuario, fecha);
+    }
+  }
+
+  rechazarPago(pago: Pago, usuario: Usuario, motivo: string, fecha = new Date()): void {
+    if (pago.estado !== 'por_verificar') throw new Error('Este pago ya fue procesado.');
+    pago.estado = 'rechazado';
+    pago.motivo_rechazo = motivo;
+    pago.id_usuario_verifico = usuario.id;
+    pago.verificado_en = fecha;
+
+    const ped = this.pedidos.find((p) => p.id === pago.id_pedido)!;
+    this.recalcularEstadoPago(ped);
+  }
+
+  registrarPagoEnTienda(
+    ped: Pedido,
+    datos: { metodo: string; monto: number; referencia: string | null },
+    usuario: Usuario,
+    fecha = new Date()
+  ): Pago {
+    if (ped.estado === 'anulado') throw new Error('No puedes cobrar un pedido anulado.');
+    const moneda = METODOS_PAGO[datos.metodo]?.moneda || 'USD';
+    const tasa = ped.a_credito ? this.tasaCambio() : ped.tasa_cambio;
+    const montoUsd = moneda === 'USD' ? datos.monto : Math.round((datos.monto / tasa) * 100) / 100;
+
+    const pago: Pago = {
+      id: this.seq.pago++,
+      id_pedido: ped.id,
+      metodo: datos.metodo,
+      moneda,
+      monto: datos.monto,
+      monto_usd: montoUsd,
+      tasa_cambio: tasa,
+      referencia: datos.referencia,
+      fecha_pago: fecha,
+      comprobante: null,
+      estado: 'verificado',
+      motivo_rechazo: null,
+      id_usuario_registro: usuario.id,
+      id_usuario_verifico: usuario.id,
+      verificado_en: fecha,
+    };
+    this.pagos.push(pago);
+    if (!ped.metodo_pago && !ped.a_credito) {
+      ped.metodo_pago = datos.metodo;
+    }
+    this.recalcularEstadoPago(ped);
+    if (ped.estado === 'pendiente' && (ped.estado_pago === 'pagado' || ped.a_credito)) {
+      this.confirmarVenta(ped, usuario, fecha);
+    }
+    return pago;
+  }
+
+  private recalcularEstadoPago(ped: Pedido): void {
+    if (ped.estado === 'anulado' && ped.estado_pago === 'reembolsado') return;
+    const saldo = this.saldoUsd(ped);
+    if (saldo <= 0.01) {
+      ped.estado_pago = 'pagado';
+    } else if (this.pagos.some((p) => p.id_pedido === ped.id && p.estado === 'por_verificar')) {
+      ped.estado_pago = 'por_verificar';
+    } else if (this.abonadoUsd(ped) > 0) {
+      ped.estado_pago = 'parcial';
+    } else {
+      ped.estado_pago = 'sin_pago';
+    }
+  }
+
+  registrarReporte(
+    usuario: Usuario,
+    tipo: 'ventas' | 'inventario',
+    formato: 'pantalla' | 'pdf' | 'excel',
+    filtros: Record<string, unknown>,
+    registros: number
+  ): void {
+    this.reportes.unshift({
+      id: this.seq.rep++,
+      id_usuario: usuario.id,
+      tipo,
+      formato,
+      filtros,
+      registros,
+      fecha: new Date(),
+    });
+  }
+
+  // ---- Initial Seed (Mirrors DatabaseSeeder.php + real productos.xlsx) ----
+  private seed(): void {
+    const ahora = new Date();
+    const hace31Dias = new Date(ahora.getTime() - 31 * 86400000);
+    hace31Dias.setHours(8, 0, 0, 0);
+
+    // 1. Configuraciones
+    this.setConfig('tasa_cambio', '36.50', 'Tasa oficial USD → Bs. (BCV)', ahora);
+    this.setConfig('tasa_fuente', 'BCV', 'Origen de la tasa', ahora);
+    this.setConfig('tasa_fecha_valor', ahora.toISOString(), 'Fecha valor BCV', ahora);
+    this.setConfig('tasa_consultada_en', ahora.toISOString(), 'Última actualización', ahora);
+    this.setConfig('porcentaje_iva', '16', 'IVA de los pagos en bolívares', ahora);
+    this.setConfig('porcentaje_igtf', '3', 'IGTF de los pagos en dólares', ahora);
+    this.setConfig('umbral_stock_bajo', '5', 'Unidades a partir de las cuales se alerta bajo stock', ahora);
+    this.setConfig(
+      'telefono_whatsapp',
+      '04129477195',
+      'WhatsApp de atención (0414-1234567); vacío oculta los botones de contacto',
+      ahora
+    );
+    for (const [m, def] of Object.entries(METODOS_PAGO)) {
+      this.setConfig(`${m}_activo`, '1', `Ofrecer ${def.nombre} al comprar`, ahora);
+    }
+
+    // 2. Usuarios (contraseña Rialto7*2024)
+    const hash = bcrypt.hashSync('Rialto7*2024', 8);
+    const directivo: Usuario = {
+      id: this.seq.usuario++,
+      nombre: 'Daysi Carpio',
+      correo: 'directivo@rialto7.test',
+      contrasenaHash: hash,
+      rol: 'directivo',
+      estado: 'activo',
+      createdAt: hace31Dias,
+    };
+    const administrativo: Usuario = {
+      id: this.seq.usuario++,
+      nombre: 'Luis Alberto Campagna',
+      correo: 'administrativo@rialto7.test',
+      contrasenaHash: hash,
+      rol: 'administrativo',
+      estado: 'activo',
+      createdAt: hace31Dias,
+    };
+    const vendedor: Usuario = {
+      id: this.seq.usuario++,
+      nombre: 'Disdeira Ortega',
+      correo: 'vendedor@rialto7.test',
+      contrasenaHash: hash,
+      rol: 'vendedor',
+      estado: 'activo',
+      createdAt: hace31Dias,
+    };
+    const usuarioCliente: Usuario = {
+      id: this.seq.usuario++,
+      nombre: 'Agropecuaria El Samán',
+      correo: 'cliente@rialto7.test',
+      contrasenaHash: hash,
+      rol: 'cliente',
+      estado: 'activo',
+      createdAt: hace31Dias,
+    };
+    this.usuarios.push(directivo, administrativo, vendedor, usuarioCliente);
+
+    // 3. Categorías y los 17 productos reales de database/seeders/catalogo/productos.xlsx
+    const catNames = [
+      'Implementos',
+      'Cuchillas y discos',
+      'Transmisión y cardanes',
+      'Repuestos de abonadoras',
+      'Lubricación',
+    ];
+    const catMap = new Map<string, Categoria>();
+    for (const nombre of catNames) {
+      const cat: Categoria = { id: this.seq.categoria++, nombre, deletedAt: null };
+      this.categorias.push(cat);
+      catMap.set(nombre, cat);
+    }
+
+    const rawProductos = [
+      {
+        codigo: '0104090017C',
+        nombre: 'Rotativa 3400',
+        cat: 'Implementos',
+        marca: 'Marchesan Tatu',
+        precio: 14000,
+        stock: 5,
+        comp: '',
+        desc: 'Implemento que se acopla al tractor para cortar pasto, maleza y rastrojo en potreros y cultivos. Modelo 3400, color azul, original Tatu.',
+        foto: 'img/productos/0104090017C.jpeg',
+      },
+      {
+        codigo: '0501052742R',
+        nombre: 'Par de cuchillas para rotativa',
+        cat: 'Cuchillas y discos',
+        marca: 'Marchesan Tatu',
+        precio: 320,
+        stock: 100,
+        comp: 'Rotativas Tatu',
+        desc: 'Cuchillas que hacen el corte en la rotativa. Se cambian en par para mantener el rotor equilibrado y un corte parejo. Originales Tatu.',
+        foto: 'img/productos/0501052742R.jpeg',
+      },
+      {
+        codigo: '0503060210R',
+        nombre: 'Conjunto piñón y corona',
+        cat: 'Transmisión y cardanes',
+        marca: 'Marchesan Tatu',
+        precio: 1200,
+        stock: 10,
+        comp: '',
+        desc: 'Engranajes de la caja de transmisión que llevan la fuerza del cardán al eje de corte. Se reemplazan juntos para que engranen bien. Original Tatu.',
+        foto: 'img/productos/0503060210R.jpeg',
+      },
+      {
+        codigo: '0602030250R',
+        nombre: 'Disco dentado de rastra 24" x 6 5/16"',
+        cat: 'Cuchillas y discos',
+        marca: 'Marchesan Tatu',
+        precio: 220,
+        stock: 100,
+        comp: 'Rastras Tatu',
+        desc: 'Disco dentado que corta y voltea la tierra y los rastrojos al preparar el suelo para la siembra. Medida 24" x 6 5/16", original Tatu.',
+        foto: 'img/productos/0602030250R.jpeg',
+      },
+      {
+        codigo: '0501047573R',
+        nombre: 'Tornillo para cuchilla',
+        cat: 'Cuchillas y discos',
+        marca: 'Marchesan Tatu',
+        precio: 50,
+        stock: 50,
+        comp: 'Rotativas Tatu',
+        desc: 'Fija la cuchilla al plato de la rotativa. Conviene cambiarlo junto con las cuchillas. Original Tatu.',
+        foto: 'img/productos/0501047573R.jpeg',
+      },
+      {
+        codigo: 'CC5002/3',
+        nombre: 'Cardán completo 330 x 60',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 680,
+        stock: 50,
+        comp: '',
+        desc: 'Eje que transmite la potencia de la toma de fuerza del tractor al implemento (rotativa, rastra, bomba). Serie 330, original Aemco.',
+        foto: 'img/productos/CC5002-3.jpeg',
+      },
+      {
+        codigo: 'CC2051/11',
+        nombre: 'Cardán completo cruceta 27 x 80',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 580,
+        stock: 40,
+        comp: '',
+        desc: 'Eje de transmisión completo que lleva la potencia de la toma de fuerza del tractor al implemento. Con cruceta 27 x 80, original Aemco.',
+        foto: 'img/productos/CC2051-11.jpeg',
+      },
+      {
+        codigo: 'CC565556',
+        nombre: 'Junta completa e/e 330',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 180,
+        stock: 10,
+        comp: '',
+        desc: 'Junta de cardán con los dos extremos estriados: une el cardán con la toma de fuerza y con el eje del implemento. Serie 330.',
+        foto: 'img/productos/CC565556.jpeg',
+      },
+      {
+        codigo: 'CC56',
+        nombre: 'Yugo estriado 330',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 80,
+        stock: 50,
+        comp: '',
+        desc: 'Horquilla del extremo del cardán que encaja en el eje estriado de la toma de fuerza o del implemento. Serie 330.',
+        foto: 'img/productos/CC56.jpeg',
+      },
+      {
+        codigo: 'CC55',
+        nombre: 'Cruceta 30 x 106',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 30,
+        stock: 20,
+        comp: '',
+        desc: 'Pieza en cruz que articula las horquillas del cardán y le permite girar en ángulo sin perder fuerza. Medida 30 x 106, original Aemco.',
+        foto: 'img/productos/CC55.jpeg',
+      },
+      {
+        codigo: 'CC28J/1200',
+        nombre: 'Tubo cuadrado para cardán, cruceta 27 x 1,20 m',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 120,
+        stock: 10,
+        comp: '',
+        desc: 'Tubo exterior del cardán: junto con la barra cuadrada deja que el cardán se alargue o se acorte al subir y bajar el implemento. 1,20 m, para cruceta 27.',
+        foto: 'img/productos/CC28J-1200.jpeg',
+      },
+      {
+        codigo: 'CC29A/1200',
+        nombre: 'Barra cuadrada para cardán, cruceta 27 x 1,20 m',
+        cat: 'Transmisión y cardanes',
+        marca: 'Colombo Aemco',
+        precio: 160,
+        stock: 10,
+        comp: '',
+        desc: 'Barra interior que se desliza dentro del tubo cuadrado del cardán y transmite el giro. 1,20 m, para cruceta 27.',
+        foto: 'img/productos/CC29A-1200.jpeg',
+      },
+      {
+        codigo: '22300',
+        nombre: 'Trompo',
+        cat: 'Repuestos de abonadoras',
+        marca: 'Vicon',
+        precio: 1200,
+        stock: 5,
+        comp: 'Abonadoras Vicon',
+        desc: 'Repuesto del mecanismo de distribución de la abonadora, que esparce el fertilizante sobre el terreno. Original Vicon.',
+        foto: 'img/productos/22300.jpeg',
+      },
+      {
+        codigo: '07665',
+        nombre: 'Péndulo',
+        cat: 'Repuestos de abonadoras',
+        marca: 'Vicon',
+        precio: 200,
+        stock: 20,
+        comp: 'Abonadoras Vicon',
+        desc: 'Tubo que oscila de lado a lado en la abonadora y lanza el fertilizante o la semilla para repartirlo de forma pareja. Original Vicon.',
+        foto: 'img/productos/07665.png',
+      },
+      {
+        codigo: '52429',
+        nombre: 'Escala',
+        cat: 'Repuestos de abonadoras',
+        marca: 'Vicon',
+        precio: 180,
+        stock: 10,
+        comp: 'Abonadoras Vicon',
+        desc: 'Regula la abertura de salida de la abonadora para fijar cuánto fertilizante se reparte. Original Vicon.',
+        foto: 'img/productos/52429.jpeg',
+      },
+      {
+        codigo: '70632',
+        nombre: 'Campana',
+        cat: 'Repuestos de abonadoras',
+        marca: 'Vicon',
+        precio: 180,
+        stock: 20,
+        comp: 'Abonadoras Vicon',
+        desc: 'Pieza de la abonadora por donde el fertilizante baja de la tolva hacia el mecanismo de distribución. Original Vicon.',
+        foto: 'img/productos/70632.jpeg',
+      },
+      {
+        codigo: 'LUB600',
+        nombre: 'Engrasadora 12 kg con bajante',
+        cat: 'Lubricación',
+        marca: 'Lumagi',
+        precio: 180,
+        stock: 20,
+        comp: '',
+        desc: 'Engrasadora de 12 kg con manguera bajante para engrasar crucetas, rodamientos y puntos de lubricación de tractores e implementos. Original Lumagi.',
+        foto: 'img/productos/LUB600.jpeg',
+      },
+    ];
+
+    const prodByCode = new Map<string, Producto>();
+    for (const r of rawProductos) {
+      const cat = catMap.get(r.cat)!;
+      const prod: Producto = {
+        id: this.seq.producto++,
+        codigo_fabrica: r.codigo,
+        nombre: r.nombre,
+        descripcion: r.desc,
+        compatibilidad: r.comp || null,
+        marca: r.marca,
+        precio: r.precio,
+        costo: null,
+        stock: 0,
+        id_categoria: cat.id,
+        imagen: r.foto,
+        activo: true,
+        exento_iva: r.marca.toLowerCase().includes('tatu'),
+        deletedAt: null,
+      };
+      this.productos.push(prod);
+      this.registrarMovimiento(prod, 'entrada', r.stock, 'Inventario inicial (carga del catálogo)', administrativo, hace31Dias);
+      prodByCode.set(r.codigo, prod);
+    }
+
+    // 4. Clientes
+    const cliente1: Cliente = {
+      id: this.seq.cliente++,
+      id_usuario: usuarioCliente.id,
+      id_usuario_solicitante: null,
+      solicitud_vinculacion_en: null,
+      identificacion: 'J-40123456-7',
+      nombre: 'Agropecuaria El Samán C.A.',
+      telefono: '0414-4561230',
+      correo: 'cliente@rialto7.test',
+      direccion: 'Finca El Samán, vía Tucupido, Valle de la Pascua',
+      credito_habilitado: true,
+      limite_credito: 3000,
+      plazo_credito_dias: 30,
+    };
+    const cliente2: Cliente = {
+      id: this.seq.cliente++,
+      id_usuario: null,
+      id_usuario_solicitante: null,
+      solicitud_vinculacion_en: null,
+      identificacion: 'V-14820391',
+      nombre: 'José Gregorio Morales',
+      telefono: '0424-3118890',
+      correo: null,
+      direccion: 'Sector Los Llanos, El Socorro, Guárico',
+      credito_habilitado: false,
+      limite_credito: null,
+      plazo_credito_dias: 30,
+    };
+    this.clientes.push(cliente1, cliente2);
+
+    // 5. Historial de ventas (30 días para el gráfico del tablero)
+    const metodosHist = ['efectivo', 'pago_movil', 'punto_venta', 'transferencia', 'zelle'];
+    const rotacion = ['0501052742R', 'CC55', '0602030250R', '0501047573R', 'CC56', 'LUB600'];
+    const vendedoresHist = [vendedor, administrativo];
+    const diasAtras = [29, 27, 26, 24, 21, 20, 18, 15, 13, 12, 10, 8, 6, 5, 3, 1];
+
+    diasAtras.forEach((dias, i) => {
+      const f = new Date(ahora.getTime() - dias * 86400000);
+      f.setHours(9 + (i % 8), 15, 0, 0);
+      const p1 = prodByCode.get(rotacion[i % 6])!;
+      const items = [{ id_producto: p1.id, cantidad: 1 + (i % 3) }];
+      if (i % 2 === 0) {
+        const p2 = prodByCode.get(rotacion[(i + 3) % 6])!;
+        items.push({ id_producto: p2.id, cantidad: 1 });
+      }
+      const vend = vendedoresHist[i % 2];
+      const metodo = metodosHist[i % 5];
+      const moneda = METODOS_PAGO[metodo].moneda;
+      const ped = this.crearPedidoDirecto(cliente1, items, vend, moneda, false, f);
+      const monto = moneda === 'USD' ? ped.total : ped.total_bs;
+      this.registrarPagoEnTienda(ped, { metodo, monto, referencia: null }, vend, f);
+    });
+
+    // 6. Cotizaciones y pedidos recientes
+    const linea = (codigo: string, cantidad: number): LineaEntrada => {
+      const prod = prodByCode.get(codigo)!;
+      return { producto: prod, precio: prod.precio, cantidad };
+    };
+
+    // Cotización pendiente (bandeja del vendedor)
+    this.crearCotizacion(cliente1, [linea('0501052742R', 4), linea('0501047573R', 8)], 'Necesito retirar el sábado.');
+
+    // Cotización convertida y pagada en bolívares
+    const c2 = this.crearCotizacion(cliente1, [linea('0602030250R', 6), linea('70632', 1), linea('CC55', 4)], null, 'VES');
+    const pedC2 = this.crearPedidoDesdeCotizacion(c2, vendedor, ahora);
+    this.registrarPagoEnTienda(pedC2, { metodo: 'transferencia', monto: pedC2.total_bs, referencia: '992014' }, vendedor, ahora);
+
+    // Cotización convertida pendiente de confirmar
+    const c3 = this.crearCotizacion(cliente2, [linea('07665', 1), linea('52429', 1)]);
+    this.crearPedidoDesdeCotizacion(c3, vendedor, ahora);
+
+    // Compra en el portal con Pago Móvil reportado y esperando verificación
+    const pedPortal1 = this.crearPedidoEnLinea(
+      cliente1,
+      [linea('0501052742R', 2), linea('LUB600', 1)],
+      'pago_movil',
+      'retiro',
+      'Retiro el viernes.',
+      ahora
+    );
+    this.reportarPago(
+      pedPortal1,
+      { referencia: '00128734', fecha_pago: ahora, monto: pedPortal1.total_bs },
+      ahora
+    );
+
+    // Compra en el portal para pagar en efectivo al retirar
+    this.crearPedidoEnLinea(cliente1, [linea('CC55', 2)], 'efectivo', 'retiro', null, ahora);
+
+    // 7. Reportes del mes
+    const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1).toISOString().slice(0, 10);
+    const hoyStr = ahora.toISOString().slice(0, 10);
+    for (const tipo of ['ventas', 'inventario'] as const) {
+      for (const formato of ['pdf', 'excel'] as const) {
+        this.registrarReporte(directivo, tipo, formato, { desde: inicioMes, hasta: hoyStr }, 0);
+      }
+    }
+
+    this.registrarCambio(directivo, 'Inicialización', 'Sistema', 'Catálogo inicial de 17 productos cargado', hace31Dias);
+  }
+}
+
+export const db = new Store();

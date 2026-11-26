@@ -1,0 +1,46 @@
+<%- include('../../partials/layout-top', { titulo: cliente.nombre }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/clientes',
+    volverTexto: 'Clientes',
+    titulo: cliente.nombre,
+    subtituloHtml: `<span class="cifra">${h.escapeHtml(cliente.identificacion)} · ${h.escapeHtml(cliente.telefono)}</span>`,
+    accionesHtml: `<a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a>`
+}) %>
+
+<div class="grid gap-6 lg:grid-cols-3">
+    <div class="lobulo p-5 space-y-2 lg:col-span-1">
+        <h2 class="seccion-titulo">Ficha</h2>
+        <p class="text-sm"><strong>Dirección:</strong> <%= cliente.direccion %></p>
+        <p class="text-sm"><strong>Correo:</strong> <%= cliente.correo || 'Sin correo' %></p>
+        <p class="text-sm"><strong>Cuenta en portal:</strong> <%= cliente.id_usuario ? 'Activa' : 'Sin cuenta' %></p>
+        <p class="text-sm"><strong>Crédito:</strong> <%= cliente.credito_habilitado ? 'Habilitado' : 'No habilitado' %></p>
+        <% if (cliente.credito_habilitado) { %>
+            <p class="text-sm cifra"><strong>Deuda actual:</strong> <%= h.formatUsd(db.deudaCreditoUsd(cliente.id)) %></p>
+            <p class="text-sm cifra"><strong>Límite:</strong> <%= cliente.limite_credito ? h.formatUsd(cliente.limite_credito) : 'Sin límite' %> (<%= cliente.plazo_credito_dias %> días)</p>
+        <% } %>
+    </div>
+
+    <div class="lobulo overflow-hidden lg:col-span-2">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Historial de pedidos</h2></div>
+        <table class="tabla">
+            <thead><tr><th>Pedido</th><th>Fecha</th><th class="text-right">Total</th><th>Estado</th><th>Pago</th></tr></thead>
+            <tbody>
+                <% if (pedidos.length === 0) { %>
+                    <tr><td colspan="5" class="apoyo py-6 text-center">Sin pedidos aún.</td></tr>
+                <% } else { %>
+                    <% for (const ped of pedidos) { %>
+                        <tr>
+                            <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
+                            <td class="cifra"><%= h.formatFecha(ped.fecha) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(ped.total) %></td>
+                            <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
+                            <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>
+                        </tr>
+                    <% } %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

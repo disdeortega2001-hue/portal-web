@@ -1,0 +1,88 @@
+<% const puedeAdmin = db.puedeAdministrar(usuario); %>
+<%- include('../../partials/layout-top', { titulo: 'Inventario' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Inventario',
+    subtituloHtml: `Umbral de bajo stock: <span class="cifra">${db.umbralStockBajo()}</span> unidades.`
+}) %>
+
+<% if (puedeAdmin) { %>
+<form method="POST" action="/gestion/inventario/movimientos" class="lobulo mb-6 grid gap-4 p-5 sm:grid-cols-5 items-end">
+    <div class="sm:col-span-2">
+        <label for="id_producto" class="etiqueta">Producto *</label>
+        <select id="id_producto" name="id_producto" class="campo" required>
+            <% for (const p of todosProductos) { %>
+                <option value="<%= p.id %>"><%= p.codigo_fabrica %> · <%= p.nombre %> (actual: <%= p.stock %>)</option>
+            <% } %>
+        </select>
+    </div>
+    <div>
+        <label for="tipo" class="etiqueta">Tipo *</label>
+        <select id="tipo" name="tipo" class="campo" required>
+            <option value="entrada">Entrada (+)</option>
+            <option value="salida">Salida (-)</option>
+            <option value="ajuste">Ajuste (fijar total)</option>
+        </select>
+    </div>
+    <div>
+        <label for="cantidad" class="etiqueta">Cantidad *</label>
+        <input type="number" id="cantidad" name="cantidad" min="0" max="999999" maxlength="6" value="1" class="campo cifra" data-solo-numeros required>
+    </div>
+    <div class="sm:col-span-4">
+        <label for="motivo" class="etiqueta">Motivo *</label>
+        <input type="text" id="motivo" name="motivo" class="campo" required minlength="3" placeholder="Ej. Recepción de factura #450">
+    </div>
+    <button class="btn btn-sol">Registrar movimiento</button>
+</form>
+<% } %>
+
+<form method="GET" action="/gestion/inventario" class="mb-5 flex flex-wrap items-center gap-3">
+    <input type="search" name="q" value="<%= q %>" class="campo max-w-sm" placeholder="Buscar producto o código">
+    <label class="flex items-center gap-2 font-semibold">
+        <input type="checkbox" name="bajo_stock" value="1" <%= soloBajo ? 'checked' : '' %> onchange="this.form.submit()"> Solo bajo stock o agotados
+    </label>
+    <button class="btn btn-tierra">Filtrar</button>
+</form>
+
+<div class="grid gap-6 lg:grid-cols-3">
+    <div class="lobulo overflow-hidden lg:col-span-2">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Existencias actuales</h2></div>
+        <table class="tabla">
+            <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Stock</th><th class="text-right">Reservado</th><th>Estado</th></tr></thead>
+            <tbody>
+                <% for (const p of productos) { %>
+                    <% const res = db.reservadoDeProducto(p.id); const est = db.estadoStock(p.stock); %>
+                    <tr>
+                        <td class="codigo"><%= p.codigo_fabrica %></td>
+                        <td><%= p.nombre %><div class="apoyo text-xs"><%= p.marca %></div></td>
+                        <td class="text-right font-bold cifra"><%= p.stock %></td>
+                        <td class="text-right cifra"><%= res %></td>
+                        <td>
+                            <% if (est === 'agotado') { %><span class="estado estado-agotado">Agotado</span>
+                            <% } else if (est === 'bajo') { %><span class="estado estado-bajo">Bajo</span>
+                            <% } else { %><span class="estado estado-disponible">Disponible</span><% } %>
+                        </td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="lobulo overflow-hidden">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Últimos movimientos</h2></div>
+        <ul class="divide-y divide-linea p-4">
+            <% for (const m of movimientos.slice(0, 15)) { %>
+                <% const p = db.productos.find(x => x.id === m.id_producto); %>
+                <li class="py-2.5 text-sm">
+                    <div class="flex justify-between gap-2">
+                        <strong class="codigo"><%= p?.codigo_fabrica || '#' + m.id_producto %></strong>
+                        <span class="estado estado-<%= m.tipo === 'entrada' ? 'disponible' : (m.tipo === 'salida' ? 'bajo' : 'pendiente') %>"><%= m.tipo %>: <%= m.cantidad %></span>
+                    </div>
+                    <p class="text-tinta-suave"><%= m.motivo %></p>
+                    <p class="text-xs text-tinta-suave cifra"><%= m.stock_anterior %> → <%= m.stock_nuevo %> · <%= h.formatFechaHora(m.fecha) %></p>
+                </li>
+            <% } %>
+        </ul>
+    </div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

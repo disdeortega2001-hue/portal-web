@@ -1,0 +1,61 @@
+<% const esNuevo = !producto; %>
+<%- include('../../partials/layout-top', { titulo: esNuevo ? 'Nuevo producto' : 'Editar producto' }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/admin/productos',
+    volverTexto: 'Productos',
+    titulo: esNuevo ? 'Nuevo producto' : `${producto.codigo_fabrica} · ${producto.nombre}`
+}) %>
+
+<form method="POST" action="<%= esNuevo ? '/admin/productos' : `/admin/productos/${producto.id}?_method=PUT` %>" enctype="multipart/form-data" class="lobulo needs-validation max-w-3xl grid gap-4 p-6 sm:grid-cols-2 sm:p-8" novalidate>
+    <div>
+        <label for="codigo_fabrica" class="etiqueta">Código de fábrica *</label>
+        <input type="text" id="codigo_fabrica" name="codigo_fabrica" value="<%= producto?.codigo_fabrica || '' %>" class="campo codigo" required>
+    </div>
+    <div>
+        <label for="marca" class="etiqueta">Marca *</label>
+        <input type="text" id="marca" name="marca" value="<%= producto?.marca || '' %>" class="campo" required>
+    </div>
+    <div class="sm:col-span-2">
+        <label for="nombre" class="etiqueta">Nombre *</label>
+        <input type="text" id="nombre" name="nombre" value="<%= producto?.nombre || '' %>" class="campo" required>
+    </div>
+    <div>
+        <label for="id_categoria" class="etiqueta">Categoría *</label>
+        <select id="id_categoria" name="id_categoria" class="campo" required>
+            <% for (const c of categorias) { %>
+                <option value="<%= c.id %>" <%= producto?.id_categoria === c.id ? 'selected' : '' %>><%= c.nombre %></option>
+            <% } %>
+        </select>
+    </div>
+    <div>
+        <label for="precio" class="etiqueta">Precio USD *</label>
+        <input type="number" id="precio" name="precio" step="0.01" min="0.01" max="9999999" value="<%= producto?.precio ?? '' %>" class="campo cifra" data-solo-decimal required>
+    </div>
+    <% if (esNuevo) { %>
+        <div>
+            <label for="stock" class="etiqueta">Existencia inicial *</label>
+            <input type="number" id="stock" name="stock" min="0" max="999999" maxlength="6" value="0" class="campo cifra" data-solo-numeros required>
+        </div>
+    <% } %>
+    <div>
+        <label for="compatibilidad" class="etiqueta">Compatibilidad (opcional)</label>
+        <input type="text" id="compatibilidad" name="compatibilidad" value="<%= producto?.compatibilidad || '' %>" class="campo" placeholder="Ej. Rotativas Tatu">
+    </div>
+    <div class="sm:col-span-2">
+        <label for="descripcion" class="etiqueta">Descripción</label>
+        <textarea id="descripcion" name="descripcion" rows="3" class="campo"><%= producto?.descripcion || '' %></textarea>
+    </div>
+    <div>
+        <label for="imagen" class="etiqueta">Foto del producto (opcional)</label>
+        <input type="file" id="imagen" name="imagen" accept="image/*" class="campo">
+    </div>
+    <div class="flex flex-col justify-center gap-2">
+        <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="activo" value="1" <%= (esNuevo || producto?.activo) ? 'checked' : '' %>> Visible en catálogo</label>
+        <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="exento_iva" value="1" <%= producto?.exento_iva ? 'checked' : '' %>> Exento de IVA</label>
+    </div>
+    <div class="sm:col-span-2 pt-2">
+        <button class="btn btn-tierra btn-grande"><%= esNuevo ? 'Crear producto' : 'Guardar cambios' %> <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+    </div>
+</form>
+
+<%- include('../../partials/layout-bottom') %>

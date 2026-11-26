@@ -1,0 +1,55 @@
+<%- include('../../partials/layout-top', { titulo: 'Productos' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Productos',
+    subtituloHtml: 'Administración del catálogo de repuestos y maquinaria.',
+    accionesHtml: `
+      <a href="/admin/productos/cargar-excel" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Cargar Excel</a>
+      <a href="/admin/productos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo producto</a>
+    `
+}) %>
+
+<form method="GET" action="/admin/productos" class="mb-5 flex flex-wrap gap-2">
+    <input type="search" name="q" value="<%= q %>" class="campo max-w-sm" placeholder="Buscar por código, nombre o marca">
+    <button class="btn btn-tierra">Buscar</button>
+</form>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Marca</th><th class="text-right">Precio</th><th class="text-right">Stock</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+            <% for (const p of productos) { %>
+                <% const cat = db.categorias.find(c => c.id === p.id_categoria); %>
+                <tr>
+                    <td class="codigo"><%= p.codigo_fabrica %></td>
+                    <td>
+                        <div class="font-bold"><%= p.nombre %></div>
+                        <% if (p.exento_iva) { %><span class="text-xs text-tierra font-semibold">Exento de IVA</span><% } %>
+                    </td>
+                    <td><%= cat?.nombre || '—' %></td>
+                    <td><%= p.marca %></td>
+                    <td class="text-right font-bold cifra"><%= h.formatUsd(p.precio) %></td>
+                    <td class="text-right cifra"><%= p.stock %></td>
+                    <td>
+                        <% if (p.deletedAt) { %><span class="estado estado-anulado">Eliminado</span>
+                        <% } else if (!p.activo) { %><span class="estado estado-rechazada">Inactivo</span>
+                        <% } else { %><span class="estado estado-disponible">Activo</span><% } %>
+                    </td>
+                    <td class="text-right">
+                        <% if (p.deletedAt) { %>
+                            <form method="POST" action="/admin/productos/<%= p.id %>/restaurar"><button class="btn btn-linea btn-mini">Restaurar</button></form>
+                        <% } else { %>
+                            <div class="flex justify-end gap-1.5">
+                                <a href="/admin/productos/<%= p.id %>/editar" class="btn btn-linea btn-mini">Editar</a>
+                                <form method="POST" action="/admin/productos/<%= p.id %>?_method=DELETE" data-confirmar="¿Archivar el producto <%= p.codigo_fabrica %>?">
+                                    <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Archivar</button>
+                                </form>
+                            </div>
+                        <% } %>
+                    </td>
+                </tr>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

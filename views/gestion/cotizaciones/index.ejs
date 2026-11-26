@@ -1,0 +1,47 @@
+<%- include('../../partials/layout-top', { titulo: 'Cotizaciones' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Cotizaciones',
+    subtituloHtml: 'Solicitudes enviadas desde el portal público.'
+}) %>
+
+<%- include('../../partials/pestanas', {
+    baseUrl: '/gestion/cotizaciones',
+    opciones: { pendiente: 'Pendientes', convertida: 'Convertidas', rechazada: 'Rechazadas', todas: 'Todas' },
+    actual: estado,
+    conteos,
+    atencion: ['pendiente'],
+    busqueda: q
+}) %>
+
+<form method="GET" action="/gestion/cotizaciones" class="mb-5 flex flex-wrap gap-2">
+    <input type="hidden" name="estado" value="<%= estado %>">
+    <input type="search" name="q" value="<%= q %>" class="campo max-w-sm" placeholder="Buscar por código o cliente">
+    <button class="btn btn-tierra">Buscar</button>
+</form>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead>
+            <tr><th>Código</th><th>Fecha</th><th>Cliente</th><th class="text-right">Total</th><th>Estado</th><th></th></tr>
+        </thead>
+        <tbody>
+            <% if (cotizaciones.length === 0) { %>
+                <tr><td colspan="6" class="apoyo py-8 text-center">No hay cotizaciones en esta vista.</td></tr>
+            <% } else { %>
+                <% for (const cot of cotizaciones) { %>
+                    <% const cli = db.clientes.find(c => c.id === cot.id_cliente); %>
+                    <tr>
+                        <td><a href="/gestion/cotizaciones/<%= cot.id %>" class="enlace font-bold cifra"><%= cot.codigo %></a></td>
+                        <td class="cifra"><%= h.formatFechaHora(cot.fecha) %></td>
+                        <td><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %> · <%= cli?.telefono || '' %></div></td>
+                        <td class="text-right font-bold cifra"><%= h.formatUsd(cot.total) %></td>
+                        <td><span class="estado estado-<%= cot.estado %>"><%= cot.estado %></span></td>
+                        <td class="text-right"><a href="/gestion/cotizaciones/<%= cot.id %>" class="btn btn-linea btn-mini">Abrir</a></td>
+                    </tr>
+                <% } %>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

@@ -1,0 +1,27 @@
+<%
+const esNuevo = !cliente;
+const [tipoId, numId] = cliente ? cliente.identificacion.split('-', 2) : ['V', ''];
+const idResto = cliente ? cliente.identificacion.replace(/^[VEJGP]-?/i, '') : '';
+%>
+<%- include('../../partials/layout-top', { titulo: esNuevo ? 'Nuevo cliente' : 'Editar cliente' }) %>
+<%- include('../../partials/encabezado', {
+    volver: esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}`,
+    volverTexto: 'Volver',
+    titulo: esNuevo ? 'Nuevo cliente' : `Editar: ${cliente.nombre}`
+}) %>
+
+<form method="POST" action="<%= esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}?_method=PUT` %>" class="lobulo needs-validation max-w-2xl space-y-5 p-6 sm:p-8" novalidate>
+    <%- include('../../partials/campos-cliente', {
+        recordado: cliente ? {
+            tipo_identificacion: tipoId || 'V',
+            numero_identificacion: idResto.replace(/\D/g, ''),
+            nombre: cliente.nombre,
+            telefono: cliente.telefono,
+            correo: cliente.correo || '',
+            direccion: cliente.direccion,
+        } : null
+    }) %>
+    <button class="btn btn-tierra btn-grande"><%= esNuevo ? 'Registrar cliente' : 'Guardar cambios' %> <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+</form>
+
+<%- include('../../partials/layout-bottom') %>

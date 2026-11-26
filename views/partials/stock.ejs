@@ -1,0 +1,18 @@
+<%
+const esPersonalRuta = Boolean(typeof personalRuta !== 'undefined' ? personalRuta : false);
+const reservado = esPersonalRuta ? db.reservadoDeProducto(producto.id) : 0;
+const unidades = esPersonalRuta ? producto.stock : db.disponibleDeProducto(producto);
+const estadoSt = db.estadoStock(unidades);
+%>
+<span class="estado estado-<%= estadoSt %> cifra" data-stock-insignia>
+  <% if (estadoSt === 'agotado') { %>
+    Agotado
+  <% } else if (estadoSt === 'bajo') { %>
+    <%= esPersonalRuta ? 'Bajo stock: ' + unidades : 'Quedan ' + unidades %>
+  <% } else { %>
+    <%= (esPersonalRuta ? 'Disponible: ' : 'Disponibles: ') + unidades %>
+  <% } %>
+</span>
+<% if (reservado > 0) { %>
+  <span class="apoyo mt-1 block text-right text-sm cifra"><%= reservado %> <%= reservado === 1 ? 'reservada' : 'reservadas' %></span>
+<% } %>

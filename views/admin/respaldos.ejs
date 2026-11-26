@@ -1,0 +1,35 @@
+<%- include('../partials/layout-top', { titulo: 'Respaldos' }) %>
+<%- include('../partials/encabezado', {
+    titulo: 'Respaldos del sistema',
+    subtituloHtml: 'Exporta una instantánea JSON con todos los productos, clientes, pedidos y configuración.',
+    accionesHtml: `<form method="POST" action="/admin/respaldos"><button class="btn btn-sol">${h.iconSvg('escudo', 'size-4')} Crear respaldo ahora</button></form>`
+}) %>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead><tr><th>Archivo</th><th>Fecha</th><th class="text-right">Registros</th><th class="text-right">Acciones</th></tr></thead>
+        <tbody>
+            <% if (respaldos.length === 0) { %>
+                <tr><td colspan="4" class="apoyo py-8 text-center">No se han generado respaldos en esta sesión. Haz clic en «Crear respaldo ahora».</td></tr>
+            <% } else { %>
+                <% for (const r of respaldos) { %>
+                    <tr>
+                        <td class="codigo"><%= r.nombre %></td>
+                        <td class="cifra"><%= h.formatFechaHora(r.fecha) %></td>
+                        <td class="text-right cifra"><%= r.resumen %></td>
+                        <td class="text-right">
+                            <div class="flex justify-end gap-2">
+                                <a href="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>" class="btn btn-linea btn-mini">Descargar</a>
+                                <form method="POST" action="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>/restaurar" data-confirmar="¿Restaurar este respaldo?">
+                                    <button class="btn btn-tierra btn-mini">Restaurar</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                <% } %>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../partials/layout-bottom') %>

@@ -1,0 +1,47 @@
+<%
+const disp = db.disponibleDeProducto(producto);
+const agotado = disp <= 0;
+const cat = db.categorias.find(c => c.id === producto.id_categoria);
+const imgUrl = h.productoImagenUrl(producto, cat ? cat.nombre : undefined);
+const waAgotado = h.whatsappUrl(db.telefonoWhatsapp(), `Hola, ¿cuándo llega el repuesto ${producto.codigo_fabrica} (${producto.nombre})?`);
+%>
+<article class="tarjeta-producto tarjeta-viva group grid h-full grid-cols-[7rem_1fr] gap-x-4 overflow-hidden p-3 sm:grid-cols-1 sm:gap-x-0 sm:p-0" id="producto-<%= producto.id %>">
+    <a href="/productos/<%= producto.id %>" tabindex="-1" aria-hidden="true"
+       class="foto-producto relative row-span-2 block aspect-square self-start rounded-[6px] sm:row-span-1 sm:rounded-none sm:aspect-[4/3]">
+        <img src="<%= imgUrl %>"
+             alt="" width="240" height="180" loading="lazy" decoding="async"
+             class="size-full transition-transform duration-500 ease-[var(--ease-salida)] group-hover:scale-[1.04] <%= producto.imagen ? 'object-contain p-2 sm:p-5' : 'object-contain p-4 sm:p-8 opacity-70' %>">
+    </a>
+
+    <div class="flex min-w-0 flex-col gap-1 sm:px-4 sm:pt-8">
+        <span class="text-lg font-black uppercase leading-none tracking-[0.02em] text-tierra cifra sm:text-xl"><%= producto.codigo_fabrica %></span>
+        <h3 class="text-[1.0625rem] font-semibold leading-snug"><a href="/productos/<%= producto.id %>" class="hover:underline"><%= producto.nombre %></a></h3>
+        <span class="apoyo text-sm"><%= producto.marca %> · <%= cat ? cat.nombre : '' %></span>
+        <% if (producto.descripcion) { %><p class="line-clamp-2 text-sm text-tinta-suave" title="<%= producto.descripcion %>"><%= producto.descripcion %></p><% } %>
+        <div class="mt-1"><%- include('./stock', { producto, personalRuta: false }) %></div>
+    </div>
+
+    <div class="col-start-2 mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t border-linea pt-3 sm:col-start-1 sm:mx-4 sm:mb-4 sm:mt-auto sm:pt-4">
+        <div class="cifra">
+            <div class="text-2xl font-black leading-none text-tierra-oscura"><%= h.formatUsd(producto.precio) %></div>
+            <div class="mt-1 text-sm font-semibold text-tinta-suave"><%= h.formatBs(db.precioBolivares(producto.precio)) %></div>
+        </div>
+
+        <% if (agotado) { %>
+            <% if (waAgotado) { %>
+                <a href="<%= waAgotado %>" class="btn btn-linea btn-mini" target="_blank" rel="noopener">
+                    <%- h.iconSvg('whatsapp', 'size-4 shrink-0') %> Preguntar<span class="hidden xl:inline"> cuándo llega</span>
+                </a>
+            <% } else { %>
+                <button class="btn btn-linea btn-mini" disabled>Agotado</button>
+            <% } %>
+        <% } else { %>
+            <form method="POST" action="/carrito/<%= producto.id %>" data-agregar>
+                <input type="hidden" name="cantidad" value="1">
+                <button class="btn btn-sol btn-mini" data-cargando="Agregando…" aria-label="Agregar <%= producto.nombre %> a la cotización">
+                    <%- h.iconSvg('mas', 'size-4 shrink-0') %> Agregar
+                </button>
+            </form>
+        <% } %>
+    </div>
+</article>

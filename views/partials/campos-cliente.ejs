@@ -1,0 +1,58 @@
+<%
+const rec = (typeof recordado !== 'undefined' && recordado) ? recordado : {};
+const col = (typeof angosto !== 'undefined' && angosto) ? 'sm:col-span-2' : '';
+const oldVals = (typeof old !== 'undefined' && old) ? old : {};
+const errs = (typeof errors !== 'undefined' && errors) ? errors : {};
+%>
+<%
+const tipoActual = oldVals.tipo_identificacion || rec.tipo_identificacion || 'V';
+const maxDocActual = (tipoActual === 'V' || tipoActual === 'E') ? 9 : 10;
+const minDocActual = (tipoActual === 'J' || tipoActual === 'G') ? 8 : 6;
+%>
+<div class="grid gap-4 sm:grid-cols-2">
+    <div class="<%= col %>">
+        <label for="numero_identificacion" class="etiqueta">Cédula o RIF *</label>
+        <div class="flex gap-2 <%= errs.identificacion ? 'grupo-invalido' : '' %>">
+            <label for="tipo_identificacion" class="sr-only">Tipo de documento</label>
+            <select id="tipo_identificacion" name="tipo_identificacion" class="campo !w-24 shrink-0" required data-tipo-documento="#numero_identificacion">
+                <% for (const v of ['V', 'E', 'J', 'G', 'P']) { %>
+                    <option value="<%= v %>" <%= tipoActual === v ? 'selected' : '' %>><%= v %></option>
+                <% } %>
+            </select>
+            <input type="text" id="numero_identificacion" name="numero_identificacion" value="<%= oldVals.numero_identificacion || rec.numero_identificacion || '' %>"
+                   class="campo cifra <%= errs.identificacion ? 'is-invalid' : '' %>"
+                   required inputmode="numeric" pattern="[0-9]{<%= minDocActual %>,<%= maxDocActual %>}" minlength="<%= minDocActual %>" maxlength="<%= maxDocActual %>"
+                   data-solo-numeros placeholder="12345678" autocomplete="off"
+                   aria-describedby="ayuda-identificacion">
+        </div>
+        <p class="error-campo <%= errs.identificacion ? '!block' : '' %>"><%= errs.identificacion || 'Solo números (6 a 9 dígitos para V/E; 8 a 10 para J/G).' %></p>
+        <p class="ayuda" id="ayuda-identificacion">V/E: cédula (6–9 dígitos) · J/G: RIF con último dígito sin guion (8–10 dígitos).</p>
+    </div>
+    <div class="<%= col %>">
+        <label for="nombre" class="etiqueta">Nombre o razón social *</label>
+        <input type="text" id="nombre" name="nombre" value="<%= oldVals.nombre || rec.nombre || '' %>"
+               class="campo <%= errs.nombre ? 'is-invalid' : '' %>" required minlength="3" maxlength="150" autocomplete="name">
+        <p class="error-campo"><%= errs.nombre || 'Escribe tu nombre (mínimo 3 letras).' %></p>
+    </div>
+    <div class="<%= col %>">
+        <label for="telefono" class="etiqueta">Teléfono *</label>
+        <input type="tel" id="telefono" name="telefono" value="<%= oldVals.telefono || rec.telefono || '' %>"
+               class="campo cifra <%= errs.telefono ? 'is-invalid' : '' %>" required pattern="0[0-9]{3}-[0-9]{7}" minlength="12" maxlength="12"
+               data-telefono placeholder="0414-1234567" inputmode="numeric" autocomplete="tel">
+        <p class="error-campo"><%= errs.telefono || 'Solo números, 11 dígitos exactos (ej. 0414-1234567).' %></p>
+    </div>
+    <% if (!(typeof sinCorreo !== 'undefined' && sinCorreo)) { %>
+    <div class="<%= col %>">
+        <label for="correo" class="etiqueta">Correo <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? '*' : '(opcional)' %></label>
+        <input type="email" id="correo" name="correo" value="<%= oldVals.correo || rec.correo || '' %>"
+               class="campo <%= errs.correo ? 'is-invalid' : '' %>" maxlength="150" autocomplete="email" <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? 'required' : '' %>>
+        <p class="error-campo"><%= errs.correo || 'Escribe un correo válido.' %></p>
+    </div>
+    <% } %>
+    <div class="sm:col-span-2">
+        <label for="direccion" class="etiqueta">Dirección *</label>
+        <input type="text" id="direccion" name="direccion" value="<%= oldVals.direccion || rec.direccion || '' %>"
+               class="campo <%= errs.direccion ? 'is-invalid' : '' %>" required minlength="5" maxlength="255" placeholder="Finca, sector, municipio" autocomplete="street-address">
+        <p class="error-campo"><%= errs.direccion || 'Escribe la dirección de entrega.' %></p>
+    </div>
+</div>

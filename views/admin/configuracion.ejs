@@ -1,0 +1,59 @@
+<%- include('../partials/layout-top', { titulo: 'Configuración del portal' }) %>
+<%- include('../partials/encabezado', {
+    titulo: 'Configuración del portal',
+    subtituloHtml: 'Impuestos, alertas de inventario, contacto de WhatsApp y métodos de pago.'
+}) %>
+
+<form method="POST" action="/admin/configuracion?_method=PUT" class="space-y-6">
+    <div class="lobulo grid gap-4 p-6 sm:grid-cols-2">
+        <h2 class="seccion-titulo sm:col-span-2">Parámetros comerciales</h2>
+        <div>
+            <label for="porcentaje_iva" class="etiqueta">IVA en bolívares (%)</label>
+            <input type="number" id="porcentaje_iva" name="porcentaje_iva" step="0.01" min="0" max="100" value="<%= cfg('porcentaje_iva', '16') %>" class="campo cifra" data-solo-decimal required>
+        </div>
+        <div>
+            <label for="porcentaje_igtf" class="etiqueta">IGTF en dólares (%)</label>
+            <input type="number" id="porcentaje_igtf" name="porcentaje_igtf" step="0.01" min="0" max="100" value="<%= cfg('porcentaje_igtf', '3') %>" class="campo cifra" data-solo-decimal required>
+        </div>
+        <div>
+            <label for="umbral_stock_bajo" class="etiqueta">Umbral de bajo stock</label>
+            <input type="number" id="umbral_stock_bajo" name="umbral_stock_bajo" min="1" max="99999" value="<%= cfg('umbral_stock_bajo', '5') %>" class="campo cifra" data-solo-numeros required>
+        </div>
+        <div>
+            <label for="telefono_whatsapp" class="etiqueta">WhatsApp de atención</label>
+            <input type="tel" id="telefono_whatsapp" name="telefono_whatsapp" value="<%= cfg('telefono_whatsapp', '') %>" class="campo cifra" data-telefono maxlength="12" inputmode="numeric" pattern="0[0-9]{3}-[0-9]{7}" placeholder="0412-9477195">
+        </div>
+    </div>
+
+    <div class="lobulo space-y-5 p-6">
+        <h2 class="seccion-titulo">Métodos de pago</h2>
+        <% for (const [clave, m] of Object.entries(h.METODOS_PAGO)) { %>
+            <div class="border-b border-linea pb-4 last:border-b-0 last:pb-0">
+                <label class="flex items-center gap-2 font-bold">
+                    <input type="checkbox" name="<%= clave %>_activo" value="1" <%= cfg(clave + '_activo', '1') === '1' ? 'checked' : '' %>>
+                    <%= m.nombre %> (<%= m.moneda %>)
+                </label>
+                <% if (Object.keys(m.campos).length > 0) { %>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <% for (const [cKey, label] of Object.entries(m.campos)) { %>
+                            <div>
+                                <label for="<%= cKey %>" class="etiqueta !text-xs"><%= label %></label>
+                                <% if (cKey === 'pago_movil_telefono') { %>
+                                    <input type="tel" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo cifra" data-telefono maxlength="12" inputmode="numeric" pattern="0[0-9]{3}-[0-9]{7}" placeholder="0414-1234567">
+                                <% } else if (cKey === 'transferencia_cuenta') { %>
+                                    <input type="text" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo cifra" data-solo-numeros maxlength="20" minlength="20" inputmode="numeric" pattern="[0-9]{20}" placeholder="20 dígitos de cuenta">
+                                <% } else { %>
+                                    <input type="text" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo" maxlength="100">
+                                <% } %>
+                            </div>
+                        <% } %>
+                    </div>
+                <% } %>
+            </div>
+        <% } %>
+    </div>
+
+    <button class="btn btn-tierra btn-grande">Guardar configuración <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+</form>
+
+<%- include('../partials/layout-bottom') %>

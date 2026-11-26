@@ -1,0 +1,194 @@
+<%
+const filtrosPanel = {};
+if (filtros.categoria) filtrosPanel.categoria = filtros.categoria;
+if (filtros.marca) filtrosPanel.marca = filtros.marca;
+if (filtros.modelo) filtrosPanel.modelo = filtros.modelo;
+if (filtros.disponibles === '1') filtrosPanel.disponibles = '1';
+
+const catActual = categorias.find(c => c.id === Number(filtros.categoria || 0));
+const urlSin = (quitar) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(filtros)) {
+    if (v && !quitar.includes(k) && k !== 'page') q.set(k, String(v));
+  }
+  const s = q.toString();
+  return '/catalogo' + (s ? '?' + s : '');
+};
+
+const cabeceraHtml = `
+    <h1 class="titular max-w-3xl text-5xl sm:text-6xl lg:text-7xl">Catálogo de repuestos</h1>
+    <p class="mt-3 max-w-2xl text-lg text-white/80">Existencia real y precio en USD y bolívares a la tasa del día.</p>
+
+    <form id="filtros" method="GET" action="/catalogo" role="search" class="relative mt-7 flex max-w-3xl gap-2"
+          x-data="sugerencias('/catalogo/sugerencias')" @click.outside="abierto = false" @keydown.escape="abierto = false">
+        ${filtros.orden ? `<input type="hidden" name="orden" value="${h.escapeHtml(filtros.orden)}">` : ''}
+        <label for="q" class="sr-only">Buscar por código, nombre o modelo</label>
+        <div class="relative flex-1">
+            ${h.iconSvg('buscar', 'pointer-events-none absolute left-4 top-1/2 z-10 size-5 -translate-y-1/2 text-tinta-suave')}
+            <input type="search" id="q" name="q" value="${h.escapeHtml(filtros.q || '')}" placeholder="Código de fábrica, pieza o modelo" maxlength="100" enterkeyhint="search" autocomplete="off"
+                   role="combobox" aria-autocomplete="list" aria-controls="lista-sugerencias" :aria-expanded="abierto"
+                   x-model="q" @input.debounce.250ms="buscar()" @focus="abierto = items.length > 0"
+                   @keydown.arrow-down.prevent="mover(1)" @keydown.arrow-up.prevent="mover(-1)" @keydown.enter="if (activo >= 0) { $event.preventDefault(); window.location = items[activo].url }"
+                   class="campo !min-h-14 !pl-12 !text-lg lg:!min-h-16">
+            <ul id="lista-sugerencias" role="listbox" x-show="abierto" x-cloak class="absolute inset-x-0 top-full z-30 mt-1 border border-linea bg-white text-tinta shadow-xl">
+                <template x-for="(s, i) in items" :key="s.url">
+                    <li role="option" :aria-selected="i === activo">
+                        <a :href="s.url" class="grid grid-cols-[3rem_1fr_auto] items-center gap-3 px-3 py-2.5 no-underline hover:bg-agua" :class="i === activo && 'bg-agua'">
+                            <img :src="s.imagen" alt="" class="size-12 bg-agua object-contain mix-blend-multiply">
+                            <span class="min-w-0"><span class="block font-rotulo text-lg font-extrabold uppercase leading-tight text-tierra" x-text="s.codigo"></span><span class="block truncate text-sm" x-text="s.nombre"></span></span>
+                            <span class="text-right text-sm cifra"><span class="block font-bold" x-text="s.precio"></span><span class="block" :class="s.stock > 0 ? 'text-tierra' : 'text-coral-tinta'" x-text="s.stock > 0 ? 'Hay ' + s.stock : 'Agotado'"></span></span>
+                        </a>
+                    </li>
+                </template>
+            </ul>
+        </div>
+        <button class="btn btn-sol !min-h-14 !px-4 sm:!px-6 lg:!min-h-16" type="submit">
+            ${h.iconSvg('buscar', 'size-6 sm:hidden')}<span class="sr-only sm:not-sr-only">Buscar</span>
+        </button>
+    </form>
+
+    <p class="mt-5 flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] text-white/80">
+        ${h.iconSvg('check-circulo', 'size-4 text-white')}
+        <span>Agente autorizado exclusivo en Venezuela:</span>
+        ${['Marchesan Tatu', 'Colombo Aemco', 'Vicon', 'Lumagi'].map((m, idx, arr) => `<a href="/catalogo?marca=${encodeURIComponent(m)}" class="font-bold text-white hover:underline">${m}</a>${idx < arr.length - 1 ? '<span aria-hidden="true">·</span>' : ''}`).join('')}
+        <a href="/nosotros" class="ml-1 font-semibold text-white underline">Conócenos</a>
+    </p>
+`;
+%>
+<%- include('../partials/layout-top', { titulo: 'Catálogo', cabeceraHtml }) %>
+
+<div x-data="{ panel: false, lg: window.matchMedia('(min-width: 1024px)').matches }"
+     x-init="window.matchMedia('(min-width: 1024px)').addEventListener('change', e => lg = e.matches)"
+     @keydown.escape.window="panel = false" @cerrar-hoja.window="panel = false">
+
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div x-show="panel" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-tinta/50 lg:hidden" @click="panel = false"></div>
+        <aside id="panel-filtros" aria-labelledby="titulo-filtros" :inert="!panel && !lg"
+               data-hoja class="panel-movil fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] translate-y-full overflow-y-auto bg-white p-6 transition-transform duration-300 ease-[var(--ease-salida)] lg:static lg:z-auto lg:max-h-none lg:translate-y-0 lg:overflow-visible lg:bg-transparent lg:p-0"
+               :class="panel && '!translate-y-0'" :data-abierto="panel">
+            <div class="franja franja-fina absolute inset-x-0 top-0 lg:hidden" aria-hidden="true"></div>
+            <div class="agarradera -mx-6 -mt-6 mb-1 flex justify-center pb-2 pt-4 lg:hidden" data-arrastre aria-hidden="true"><span class="h-1.5 w-12 rounded-full bg-linea"></span></div>
+            <div class="space-y-5 lg:sticky lg:top-28">
+                <div class="agarradera flex items-center justify-between lg:cursor-auto lg:touch-auto" data-arrastre>
+                    <h2 id="titulo-filtros" class="seccion-titulo">Ajustar búsqueda</h2>
+                    <button type="button" class="grid size-11 place-items-center hover:bg-agua lg:hidden" @click="panel = false" aria-label="Cerrar"><%- h.iconSvg('x') %></button>
+                </div>
+                <div>
+                    <label for="categoria" class="etiqueta">Tipo de repuesto</label>
+                    <select id="categoria" name="categoria" form="filtros" class="campo">
+                        <option value="">Todos</option>
+                        <% for (const categoria of categorias) { %>
+                            <option value="<%= categoria.id %>" <%= catActual && catActual.id === categoria.id ? 'selected' : '' %>><%= categoria.nombre %> (<%= categoria.productos_count %>)</option>
+                        <% } %>
+                    </select>
+                </div>
+                <div>
+                    <label for="marca" class="etiqueta">Fabricante</label>
+                    <select id="marca" name="marca" form="filtros" class="campo">
+                        <option value="">Todos</option>
+                        <% for (const marca of marcas) { %>
+                            <option value="<%= marca %>" <%= filtros.marca === marca ? 'selected' : '' %>><%= marca %></option>
+                        <% } %>
+                    </select>
+                </div>
+                <div>
+                    <label for="modelo" class="etiqueta">Modelo de tu maquinaria</label>
+                    <input type="text" id="modelo" name="modelo" form="filtros" value="<%= filtros.modelo || '' %>" class="campo" placeholder="Ej. MF 290" maxlength="80">
+                </div>
+                <label class="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+                    <input type="checkbox" name="disponibles" value="1" id="disponibles" form="filtros" <%= filtros.disponibles === '1' ? 'checked' : '' %>>
+                    Solo con existencia
+                </label>
+                <button type="submit" form="filtros" class="btn btn-tierra w-full">Ver resultados</button>
+                <% if (Object.keys(filtrosPanel).length > 0) { %>
+                    <a href="<%= urlSin(Object.keys(filtrosPanel)) %>" class="enlace block text-center">Quitar ajustes</a>
+                <% } %>
+            </div>
+        </aside>
+
+        <section aria-labelledby="resultados" class="min-w-0">
+            <div class="flex flex-wrap items-center gap-3 border-b-2 border-tinta pb-3">
+                <p id="resultados" aria-live="polite" class="text-lg">
+                    <strong class="font-rotulo text-2xl cifra"><%= total %></strong> <%= total === 1 ? 'producto' : 'productos' %><% if (catActual) { %> en <strong><%= catActual.nombre %></strong><% } %>
+                </p>
+                <form method="GET" action="/catalogo" class="ml-auto flex items-center gap-2">
+                    <% for (const [k, v] of Object.entries(filtros)) { if (v && k !== 'orden' && k !== 'page') { %><input type="hidden" name="<%= k %>" value="<%= v %>"><% } } %>
+                    <label for="orden" class="hidden text-sm font-semibold text-tinta-suave sm:block">Ordenar</label>
+                    <select id="orden" name="orden" class="campo !min-h-11 !w-auto !py-0 !text-[0.9375rem]" x-data @change="$el.form.submit()">
+                        <% for (const [valor, texto] of Object.entries(ordenes)) { %>
+                            <option value="<%= valor %>" <%= (filtros.orden || 'disponibles') === valor ? 'selected' : '' %>><%= texto %></option>
+                        <% } %>
+                    </select>
+                </form>
+                <button type="button" class="btn btn-linea btn-mini lg:hidden" @click="panel = true" aria-controls="panel-filtros" :aria-expanded="panel">
+                    <%- h.iconSvg('deslizadores', 'size-4 shrink-0') %> Ajustar
+                    <% const nFiltros = Object.keys(filtrosPanel).length; if (nFiltros > 0) { %><span class="ruedo size-6 !border-2 text-xs"><%= nFiltros %></span><% } %>
+                </button>
+            </div>
+
+            <% if (Object.keys(filtrosPanel).length > 0 || filtros.q) { %>
+                <ul class="mt-3 flex flex-wrap gap-2" aria-label="Búsqueda y ajustes activos">
+                    <% if (filtros.q) { %>
+                        <li><a href="<%= urlSin(['q']) %>" class="capsula capsula-quitar">“<%= filtros.q %>” <%- h.iconSvg('x', 'size-4 shrink-0') %></a></li>
+                    <% } %>
+                    <% for (const [clave, valor] of Object.entries(filtrosPanel)) { %>
+                        <% const label = clave === 'categoria' ? (categorias.find(c => c.id === Number(valor))?.nombre || 'Categoría') : (clave === 'modelo' ? 'Modelo: ' + valor : (clave === 'disponibles' ? 'Solo disponibles' : valor)); %>
+                        <li><a href="<%= urlSin([clave]) %>" class="capsula capsula-quitar"><%= label %> <%- h.iconSvg('x', 'size-4 shrink-0') %></a></li>
+                    <% } %>
+                </ul>
+            <% } %>
+
+            <% if (productos.length === 0) { %>
+                <div class="lobulo panel-tapa mt-6 px-6 py-10 sm:px-10">
+                    <h2 class="titular text-4xl">No encontramos ese repuesto</h2>
+                    <p class="mt-3 max-w-xl text-tinta-suave">Revisa el código o prueba con el modelo de tu maquinaria. También puede que lo tengamos y aún no esté publicado.</p>
+                    <div class="mt-6 flex flex-wrap gap-2">
+                        <a href="/catalogo" class="btn btn-linea">Ver todo el catálogo</a>
+                        <% const wa = h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, busco el repuesto: ' + (filtros.q || '')); if (wa) { %>
+                            <a href="<%= wa %>" class="btn btn-sol" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Preguntar por WhatsApp</a>
+                        <% } %>
+                    </div>
+                </div>
+            <% } else { %>
+                <ul class="mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3" role="list">
+                    <% for (const producto of productos) { %>
+                        <li><%- include('../partials/producto-card', { producto }) %></li>
+                    <% } %>
+                </ul>
+                <% if (totalPaginas > 1) { %>
+                    <nav class="paginas mt-8" aria-label="Paginación">
+                        <% for (let p = 1; p <= totalPaginas; p++) { %>
+                            <% const qStr = new URLSearchParams({ ...filtros, page: String(p) }).toString(); %>
+                            <% if (p === pagina) { %><span aria-current="page"><%= p %></span><% } else { %><a href="/catalogo?<%= qStr %>"><%= p %></a><% } %>
+                        <% } %>
+                    </nav>
+                <% } %>
+            <% } %>
+        </section>
+    </div>
+</div>
+
+<script>
+    function sugerencias(url) {
+        return {
+            q: document.getElementById('q')?.value ?? '', items: [], abierto: false, activo: -1, control: null,
+            async buscar() {
+                this.activo = -1;
+                if (this.q.trim().length < 2) { this.items = []; this.abierto = false; return; }
+                this.control?.abort();
+                this.control = new AbortController();
+                try {
+                    const r = await fetch(url + '?q=' + encodeURIComponent(this.q.trim()), { headers: { Accept: 'application/json' }, signal: this.control.signal });
+                    this.items = r.ok ? await r.json() : [];
+                    this.abierto = this.items.length > 0;
+                } catch (e) {}
+            },
+            mover(paso) {
+                if (!this.items.length) return;
+                this.abierto = true;
+                this.activo = (this.activo + paso + this.items.length) % this.items.length;
+            },
+        };
+    }
+</script>
+<%- include('../partials/layout-bottom') %>

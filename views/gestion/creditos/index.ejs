@@ -1,0 +1,62 @@
+<%- include('../../partials/layout-top', { titulo: 'Créditos' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Créditos y cuentas por cobrar',
+    subtituloHtml: 'Administra límites de crédito por cliente y revisa facturas pendientes.'
+}) %>
+
+<%- include('../../partials/pestanas', {
+    baseUrl: '/gestion/creditos',
+    opciones: { todos: 'Clientes con crédito', por_recordar: 'Vencidos / por recordar' },
+    actual: estado
+}) %>
+
+<div class="grid gap-6 lg:grid-cols-2">
+    <div class="lobulo overflow-hidden">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Pedidos a crédito abiertos</h2></div>
+        <table class="tabla">
+            <thead><tr><th>Pedido</th><th>Cliente</th><th>Vence</th><th class="text-right">Saldo</th></tr></thead>
+            <tbody>
+                <% if (pedidosCredito.length === 0) { %>
+                    <tr><td colspan="4" class="apoyo py-6 text-center">Sin saldos a crédito pendientes.</td></tr>
+                <% } else { %>
+                    <% for (const ped of pedidosCredito) { %>
+                        <% const cli = db.clientes.find(c => c.id === ped.id_cliente); %>
+                        <tr>
+                            <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
+                            <td><%= cli?.nombre || '—' %></td>
+                            <td class="cifra"><%= h.formatFecha(ped.credito_vence_en) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
+                        </tr>
+                    <% } %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="lobulo overflow-hidden">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Configurar límite de clientes</h2></div>
+        <ul class="divide-y divide-linea p-4 space-y-3">
+            <% for (const cli of clientes) { %>
+                <li class="pt-3 first:pt-0">
+                    <form method="POST" action="/gestion/clientes/<%= cli.id %>/credito?_method=PUT" class="grid gap-2 sm:grid-cols-4 items-end">
+                        <div class="sm:col-span-4 font-bold"><%= cli.nombre %> <span class="codigo"><%= cli.identificacion %></span> · Deuda: <span class="cifra"><%= h.formatUsd(db.deudaCreditoUsd(cli.id)) %></span></div>
+                        <label class="flex items-center gap-2 text-sm font-semibold">
+                            <input type="checkbox" name="credito_habilitado" value="1" <%= cli.credito_habilitado ? 'checked' : '' %>> Habilitado
+                        </label>
+                        <div>
+                            <label class="etiqueta !text-xs">Límite USD</label>
+                            <input type="number" name="limite_credito" step="0.01" min="0" max="9999999" value="<%= cli.limite_credito ?? '' %>" class="campo !py-1.5 cifra" data-solo-decimal placeholder="Sin límite">
+                        </div>
+                        <div>
+                            <label class="etiqueta !text-xs">Plazo (días)</label>
+                            <input type="number" name="plazo_credito_dias" min="1" max="180" maxlength="3" value="<%= cli.plazo_credito_dias %>" class="campo !py-1.5 cifra" data-solo-numeros required>
+                        </div>
+                        <button class="btn btn-tierra btn-mini">Guardar</button>
+                    </form>
+                </li>
+            <% } %>
+        </ul>
+    </div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

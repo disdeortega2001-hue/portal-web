@@ -1,0 +1,51 @@
+<%- include('../../partials/layout-top', { titulo: 'Usuarios' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Usuarios del sistema',
+    subtituloHtml: 'Cuentas del personal y clientes con acceso al portal.'
+}) %>
+
+<div class="grid gap-6 lg:grid-cols-3">
+    <form method="POST" action="/admin/usuarios" class="lobulo p-5 space-y-4 self-start">
+        <h2 class="seccion-titulo">Nuevo usuario</h2>
+        <div><label class="etiqueta">Nombre *</label><input type="text" name="nombre" class="campo" required></div>
+        <div><label class="etiqueta">Correo *</label><input type="email" name="correo" class="campo" required></div>
+        <div>
+            <label class="etiqueta">Rol *</label>
+            <select name="rol" class="campo" required>
+                <option value="vendedor">Vendedor</option>
+                <option value="administrativo">Administrativo</option>
+                <option value="directivo">Directivo</option>
+                <option value="cliente">Cliente</option>
+            </select>
+        </div>
+        <div><label class="etiqueta">Contraseña *</label><input type="password" name="contrasena" class="campo" required minlength="8"></div>
+        <button class="btn btn-sol w-full">Crear usuario</button>
+    </form>
+
+    <div class="lobulo overflow-hidden lg:col-span-2">
+        <table class="tabla">
+            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody>
+                <% for (const usr of usuarios) { %>
+                    <tr>
+                        <td class="font-bold"><%= usr.nombre %></td>
+                        <td class="text-sm"><%= usr.correo %></td>
+                        <td><%= db.nombreRol(usr.rol) %></td>
+                        <td><span class="estado estado-<%= usr.estado === 'activo' ? 'disponible' : 'anulado' %>"><%= usr.estado %></span></td>
+                        <td>
+                            <form method="POST" action="/admin/usuarios/<%= usr.id %>?_method=PUT" class="flex gap-1.5">
+                                <select name="estado" class="campo !py-1 !text-xs">
+                                    <option value="activo" <%= usr.estado === 'activo' ? 'selected' : '' %>>Activo</option>
+                                    <option value="inactivo" <%= usr.estado === 'inactivo' ? 'selected' : '' %>>Inactivo</option>
+                                </select>
+                                <button class="btn btn-linea btn-mini">Guardar</button>
+                            </form>
+                        </td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

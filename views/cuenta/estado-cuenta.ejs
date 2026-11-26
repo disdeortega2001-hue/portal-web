@@ -1,0 +1,43 @@
+<%
+const cabeceraHtml = `
+  <a href="/mi-cuenta/pedidos" class="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-white/80 hover:text-white">${h.iconSvg('flecha-izq', 'size-4')} Mis pedidos</a>
+  <h1 class="titular text-4xl sm:text-5xl">Estado de cuenta</h1>
+  <p class="mt-2 text-white/80">${h.escapeHtml(cliente.nombre)} · ${h.escapeHtml(cliente.identificacion)}</p>
+`;
+%>
+<%- include('../partials/layout-top', { titulo: 'Estado de cuenta', cabeceraHtml }) %>
+
+<div class="lobulo p-6 sm:p-8">
+    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-linea pb-5">
+        <div>
+            <p class="text-xs font-extrabold uppercase text-tierra">Saldo total pendiente</p>
+            <p class="titular text-4xl text-rialto cifra"><%= h.formatUsd(deudaTotal) %></p>
+            <p class="apoyo text-sm cifra"><%= h.formatBs(deudaTotal * db.tasaCambio()) %> a tasa BCV</p>
+        </div>
+        <button type="button" onclick="window.print()" class="btn btn-linea btn-mini"><%- h.iconSvg('pdf', 'size-4') %> Imprimir estado</button>
+    </div>
+
+    <% if (pedidosCredito.length === 0) { %>
+        <p class="apoyo mt-6">No tienes compras a crédito registradas.</p>
+    <% } else { %>
+        <table class="tabla mt-6">
+            <thead>
+                <tr><th>Pedido</th><th>Fecha</th><th>Vencimiento</th><th class="text-right">Total</th><th class="text-right">Abonado</th><th class="text-right">Saldo</th></tr>
+            </thead>
+            <tbody>
+                <% for (const ped of pedidosCredito) { %>
+                    <tr>
+                        <td><a href="/mi-cuenta/pedidos/<%= ped.id %>" class="enlace cifra"><%= ped.codigo %></a></td>
+                        <td class="cifra"><%= h.formatFecha(ped.fecha) %></td>
+                        <td class="cifra"><%= h.formatFecha(ped.credito_vence_en) %></td>
+                        <td class="text-right cifra"><%= h.formatUsd(ped.total) %></td>
+                        <td class="text-right cifra"><%= h.formatUsd(db.abonadoUsd(ped)) %></td>
+                        <td class="text-right font-bold cifra"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    <% } %>
+</div>
+
+<%- include('../partials/layout-bottom') %>

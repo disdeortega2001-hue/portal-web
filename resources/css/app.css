@@ -1,0 +1,379 @@
+@import "tailwindcss";
+@import "@fontsource-variable/raleway";
+@import "@fontsource-variable/raleway/wght-italic.css";
+
+@source "../../views";
+
+/*
+ * Rialto 7 — tres colores, cada uno con un solo trabajo, sobre una base blanca:
+ * - Verde Rialto (el del logo): la empresa. Títulos de sección y su línea, pie, menú del panel e insignias.
+ * - Azul: la información. Velo sobre las fotos, enlaces, precios, cifras, gráficos y botones secundarios.
+ * - Amarillo: la acción. Botón principal (uno por pantalla), palabras destacadas sobre las fotos y avisos por atender.
+ * - Blanco: la barra superior de vidrio, el fondo y las tarjetas; lo seleccionado sobre fondos oscuros.
+ * - Estados: verde listo, amarillo pálido atención, azul en proceso, rojo problema.
+ * Fotos de campo a sangre bajo el azul, titulares en mayúsculas y entradas suaves al desplazarse.
+ * Los nombres de los colores se conservan de versiones anteriores para no tocar la lógica de las vistas:
+ * «tierra» es el azul principal, «sol» el amarillo y «agua» el fondo.
+ */
+@theme {
+    --font-sans: "Raleway Variable", ui-sans-serif, system-ui, sans-serif;
+    --font-rotulo: "Raleway Variable", ui-sans-serif, system-ui, sans-serif;
+
+    --color-tierra: #0d5192;          /* azul principal */
+    --color-tierra-oscura: #052b70;   /* azul profundo */
+    --color-noche: #031c46;           /* azul noche: secciones oscuras y pie */
+    --color-tierra-clara: #dce8f5;    /* azul claro de apoyo */
+    --color-rialto: #0b4a3b;          /* verde del logo: títulos de sección, menú del panel e insignias */
+    --color-rialto-oscuro: #062a21;   /* verde profundo: pie de página */
+    --color-rialto-vivo: #2a9d6f;     /* verde luminoso: líneas bajo los títulos y franjas */
+    --color-rialto-claro: #dcebe4;
+    --color-sabana: #2e9b5f;          /* disponible */
+    --color-sabana-clara: #dcf1e3;
+    --color-agua: #f4f6f9;            /* fondo general */
+    --color-agua-honda: #e7ecf2;
+    --color-tinta: #0f1b2d;
+    --color-tinta-suave: #4a5668;
+    --color-linea: #d3dbe5;
+    --color-sol: #ffe04d;             /* amarillo: botón principal y palabras destacadas sobre las fotos */
+    --color-sol-oscura: #d1a800;      /* canto de los botones amarillos y puntos «por atender» */
+    --color-sol-clara: #fff6c2;
+    --color-sol-tinta: #5f4400;       /* texto sobre el amarillo claro */
+    --color-coral: #d63a2c;
+    --color-coral-clara: #fbe3e0;
+    --color-coral-tinta: #a2271b;
+    --color-laguna: #2f6fb0;
+    --color-laguna-clara: #deeaf6;
+    --color-laguna-tinta: #1b4f86;
+
+    --radius-lobulo: 8px;
+
+    --ease-rebote: cubic-bezier(0.2, 0.9, 0.3, 1);
+    --ease-salida: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+    html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6rem; scroll-behavior: smooth; }
+    body {
+        @apply bg-agua text-tinta font-sans antialiased;
+        font-size: 1.0625rem;
+        line-height: 1.55;
+        font-variant-numeric: lining-nums;   /* Raleway trae números antiguos por defecto */
+    }
+    ::selection { background: var(--color-tierra-clara); color: var(--color-tinta); }
+    input, textarea { caret-color: var(--color-tierra); }
+    /* Foco: azul sobre claro; amarillo sobre fondos oscuros, donde el azul no se vería */
+    :focus-visible { outline: 3px solid var(--color-tierra); outline-offset: 2px; border-radius: 4px; }
+    .sobre-azul :focus-visible { outline-color: var(--color-sol); }
+    a { text-underline-offset: 0.2em; text-decoration-thickness: 2px; }
+    h1, h2, h3 { text-wrap: balance; }
+    [x-cloak] { display: none !important; }
+
+    html { scrollbar-color: var(--color-tierra) var(--color-agua-honda); }
+    ::-webkit-scrollbar { width: 12px; height: 12px; }
+    ::-webkit-scrollbar-track { background: var(--color-agua-honda); }
+    ::-webkit-scrollbar-thumb { background: var(--color-tierra); border: 3px solid var(--color-agua-honda); border-radius: 999px; }
+
+    input[type="checkbox"], input[type="radio"] { accent-color: var(--color-tierra); width: 1.25rem; height: 1.25rem; }
+    input[type="number"]::-webkit-inner-spin-button { opacity: 1; }
+
+    @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important; }
+    }
+    /* Menos transparencias: los botones de vidrio pasan a sólidos */
+    @media (prefers-reduced-transparency: reduce) {
+        .btn-linea-clara { background: var(--color-noche) !important; backdrop-filter: none; }
+    }
+}
+
+@layer components {
+    /* Titulares en mayúsculas, gruesos y compactos; <em> resalta en amarillo (sobre azul) o en azul (sobre claro) */
+    .titular { @apply font-rotulo font-black uppercase; letter-spacing: -0.01em; line-height: 1.02; }
+    .titular em { font-style: normal; color: var(--color-tierra); }
+    .sobre-azul .titular em, .titular.sobre-azul em { color: var(--color-sol); }
+    .codigo { @apply font-bold text-[0.9375rem] tracking-[0.04em] text-tierra uppercase cifra; white-space: nowrap; }
+    .apoyo { @apply text-tinta-suave; }
+    .seccion-titulo { @apply text-xl font-extrabold uppercase tracking-[0.01em]; }
+
+    /* Línea verde bajo los títulos de sección */
+    .subrayado { @apply relative pb-4; }
+    .subrayado::after { content: ""; position: absolute; left: 0; bottom: 0; width: 5.5rem; height: 5px; border-radius: 3px;
+        background: linear-gradient(90deg, var(--color-rialto-vivo) 0 64%, transparent 64% 70%, var(--color-rialto-vivo) 70% 100%); }
+    .subrayado-centro::after { left: 50%; transform: translateX(-50%); }
+
+    /* Barra superior del sitio: vidrio blanco translúcido; lo de abajo se ve difuminado y el texto azul se lee bien */
+    .barra-vidrio { background: rgb(255 255 255 / 0.78); border-bottom: 1px solid rgb(255 255 255 / 0.6);
+        -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+    @media (prefers-reduced-transparency: reduce) { .barra-vidrio { background: #fff; backdrop-filter: none; } }
+    /* Lo que va justo debajo de la barra sube por detrás de ella (la barra mide 4rem y 4.5rem en escritorio) */
+    .bajo-barra { margin-top: -4rem; padding-top: 4rem; }
+    @media (min-width: 64rem) { .bajo-barra { margin-top: -4.5rem; padding-top: 4.5rem; } }
+
+    /* Títulos del panel en relieve: letra verde Rialto sobre capas verdes más claras, como letras troqueladas */
+    .titulo-3d { color: var(--color-rialto);
+        text-shadow: 1px 1px 0 #a8d8c1, 2px 2px 0 #a8d8c1, 3px 3px 0 #5fb991, 4px 4px 0 #5fb991,
+                     6px 9px 14px rgb(6 42 33 / 0.22); }
+
+    /* Placa de fábrica (buscador de la portada): lámina blanca con un remache en cada esquina */
+    .placa { @apply relative rounded-[10px] p-5 text-tinta sm:p-6;
+        --remache: radial-gradient(circle, #aab5c3 0 2.5px, #8794a6 2.5px 3px, transparent 3.5px);
+        background: var(--remache) left 9px top 9px / 8px 8px no-repeat, var(--remache) right 9px top 9px / 8px 8px no-repeat,
+                    var(--remache) left 9px bottom 9px / 8px 8px no-repeat, var(--remache) right 9px bottom 9px / 8px 8px no-repeat, #fff;
+        box-shadow: 0 26px 60px -30px rgb(3 28 70 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.6); }
+
+    /*
+     * Fondo fotográfico claro: la foto del campo o de la sede con un velo claro encima
+     * para que el texto y las tarjetas blancas se lean igual que sobre el fondo liso.
+     * Uso: class="fondo-foto" style="--foto: url(...)"; con «fondo-foto-verde» el velo tira al azul (se conserva el nombre).
+     */
+    .fondo-foto { background: linear-gradient(180deg, rgb(244 246 249 / 0.84), rgb(236 240 245 / 0.78)), var(--foto) center / cover no-repeat, var(--color-agua); }
+    .fondo-foto-verde { background-image: linear-gradient(180deg, rgb(244 246 249 / 0.84), rgb(220 232 245 / 0.78)), var(--foto); }
+    /* En computadora la foto queda fija y el contenido se desliza encima; en el celular se desplaza con la página */
+    @media (min-width: 1024px) { .fondo-foto-fijo { background-attachment: fixed; } }
+
+    /* Compatibilidad con la versión anterior: la franja ahora es una línea verde fina */
+    .franja { height: 4px; background: var(--color-rialto-vivo); }
+    .franja-fina { height: 3px; }
+    .franja-v { width: 4px; background: var(--color-rialto-vivo); }
+    .franja-clara { background: var(--color-rialto-vivo); }
+    .panel-tapa { @apply relative; }
+
+    /* Círculo numerado: existencia, pasos y conteos */
+    .ruedo {
+        @apply grid shrink-0 place-items-center rounded-full bg-white font-extrabold text-tierra-oscura cifra;
+        border: 3px solid var(--color-tierra);
+        line-height: 1;
+    }
+
+    /* ---- Botones: rectángulos firmes con flecha ---- */
+    .btn {
+        @apply relative inline-flex items-center justify-center gap-2.5 rounded-[6px] font-extrabold uppercase whitespace-nowrap select-none
+               min-h-12 px-6 text-[0.9375rem] leading-none tracking-[0.06em] cursor-pointer border-2 border-transparent;
+        transition: transform 0.25s var(--ease-rebote), background-color 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
+        -webkit-tap-highlight-color: transparent;
+    }
+    @media (hover: hover) { .btn:hover:not(:disabled) { transform: translateY(-2px); } }
+    /* La respuesta está en el toque, no al soltar: rápida y sin rebote */
+    .btn:active:not(:disabled) { transform: scale(0.97); transition: transform 0.08s ease-out; }
+    .btn:disabled, .btn[aria-disabled="true"] { @apply opacity-55 cursor-not-allowed; }
+    /* Acción principal: placa amarilla con el canto oscuro abajo y texto azul noche, en minúsculas; al tocarla se hunde */
+    .btn-sol { @apply bg-sol font-bold normal-case text-noche hover:bg-[#ffe873]; letter-spacing: 0; box-shadow: inset 0 -3px 0 var(--color-sol-oscura), 0 6px 14px -8px rgb(3 28 70 / 0.5); }
+    .btn-sol:active:not(:disabled) { box-shadow: inset 0 1px 0 var(--color-sol-oscura); }
+    .btn-tierra { @apply bg-tierra-oscura text-white hover:bg-noche; border: 2px solid var(--color-tierra-oscura); box-shadow: 0 6px 18px -8px rgb(5 43 112 / 0.8); }
+    .btn-linea { @apply bg-white text-noche border-tierra-oscura hover:bg-tierra-oscura hover:text-white; border-width: 2px; }
+    .btn-linea-clara { @apply bg-noche/40 text-white border-white hover:bg-white hover:text-tierra-oscura; border-width: 2px; backdrop-filter: blur(4px); }
+    .btn-grande { @apply min-h-14 px-8 text-base; }
+    .btn-mini { @apply min-h-10 px-4 text-[0.8125rem]; }
+    .btn .chip { @apply -mr-1 grid size-6 place-items-center; transition: transform 0.25s var(--ease-rebote); }
+    @media (hover: hover) { .btn:hover .chip { transform: translateX(4px); } }
+    .enlace { @apply font-semibold text-tierra underline hover:text-tierra-oscura; }
+    .enlace-peligro { @apply font-semibold text-coral-tinta underline hover:text-[#7e1d14] cursor-pointer; }
+
+    /* ---- Categorías: pestañas con su conteo ---- */
+    .capsula {
+        @apply inline-flex items-center gap-2.5 rounded-[6px] border-2 border-linea bg-white pl-4 pr-1.5 min-h-11
+               text-[0.875rem] font-bold uppercase tracking-[0.03em] text-tinta whitespace-nowrap no-underline;
+        transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+    }
+    .capsula:hover { @apply border-tierra text-tierra; }
+    .capsula .conteo { @apply grid min-w-8 h-8 place-items-center rounded-[4px] bg-agua px-1.5 text-sm font-extrabold cifra; }
+    .capsula[aria-current] { @apply bg-tierra border-tierra text-white; }
+    .capsula[aria-current] .conteo { @apply bg-white text-tierra-oscura; }
+    .capsula-quitar { @apply pr-3; }
+
+    /* ---- Tablero: lista «Por atender»; el número se pinta de amarillo solo si algo espera ---- */
+    .fila-atender { @apply flex min-h-16 items-center gap-3.5 px-5 py-3 text-tinta no-underline transition-colors; }
+    @media (hover: hover) { .fila-atender:hover { @apply bg-agua; } }
+    .cuenta-atender { @apply grid h-10 min-w-10 shrink-0 place-items-center rounded-[6px] bg-agua-honda px-2 text-lg font-extrabold text-tinta-suave cifra; }
+    .cuenta-atender.con-pendientes { @apply bg-sol text-noche; }
+
+    /* ---- Pestañas de estado: control segmentado (riel claro, la activa en blanco elevada) ---- */
+    /* Se desliza con el dedo, sin la barra gruesa debajo */
+    .sin-barra { scrollbar-width: none; }
+    .sin-barra::-webkit-scrollbar { display: none; }
+    .segmentos { @apply inline-flex gap-1 rounded-[8px] border border-linea bg-agua-honda p-1; }
+    .segmento {
+        @apply inline-flex min-h-10 items-center gap-2 rounded-[6px] px-3.5 text-[0.875rem] font-bold text-tinta-suave whitespace-nowrap no-underline;
+        transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.25s var(--ease-rebote);
+        -webkit-tap-highlight-color: transparent;
+    }
+    @media (hover: hover) { .segmento:hover:not([aria-current]) { @apply bg-white/70 text-tinta; } }
+    .segmento:active { transform: scale(0.97); transition: transform 0.08s ease-out; }
+    .segmento[aria-current] { @apply bg-white text-tierra-oscura; box-shadow: 0 1px 2px rgb(5 43 112 / 0.12), 0 4px 12px -6px rgb(5 43 112 / 0.35); }
+    .segmento .punto { @apply size-2 shrink-0 rounded-full bg-tinta-suave/40; }
+    .segmento[data-estado="pendiente"] .punto, .segmento[data-estado="sin_pago"] .punto { background: var(--color-laguna); }
+    .segmento[data-estado="por_verificar"] .punto { background: var(--color-sol-oscura); }
+    .segmento[data-estado="convertida"] .punto, .segmento[data-estado="confirmado"] .punto, .segmento[data-estado="verificado"] .punto { background: var(--color-sabana); }
+    .segmento[data-estado="rechazada"] .punto, .segmento[data-estado="rechazado"] .punto, .segmento[data-estado="anulado"] .punto { background: var(--color-coral); }
+    .segmento[data-estado="devolucion"] .punto, .segmento[data-estado="vigentes"] .punto { background: var(--color-laguna); }
+    .segmento[data-estado="vencidos"] .punto { background: var(--color-coral); }
+    .segmento[data-estado="por_recordar"] .punto { background: var(--color-sol-oscura); }
+    .segmento[data-estado="saldados"] .punto { background: var(--color-sabana); }
+    .segmento[data-estado="todas"] .punto, .segmento[data-estado="todos"] .punto { display: none; }
+    .segmento .conteo { @apply grid h-6 min-w-6 place-items-center rounded-[4px] bg-white/80 px-1.5 text-xs font-extrabold text-tinta-suave; }
+    .segmento[aria-current] .conteo { @apply bg-agua text-tierra-oscura; }
+    .segmento .conteo-atencion, .segmento[aria-current] .conteo-atencion { @apply bg-sol text-noche; }
+
+    /* ---- Campos ---- */
+    .etiqueta { @apply mb-1.5 block text-[0.9375rem] font-bold text-tinta; }
+    .campo {
+        @apply block w-full min-h-12 rounded-[6px] border-2 border-linea bg-white px-4 text-base text-tinta
+               placeholder:text-tinta-suave/80;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .campo:focus { @apply border-tierra outline-none; box-shadow: 0 0 0 4px rgb(13 81 146 / 0.15); }
+    textarea.campo { @apply py-3; }
+    select.campo { @apply appearance-none pr-10; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%230d5192' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 1rem center; }
+    .campo.is-invalid, .was-validated .campo:invalid { @apply border-coral; box-shadow: 0 0 0 4px rgb(214 58 44 / 0.15); }
+    .campo.is-valid { @apply border-sabana; }
+    .error-campo { @apply mt-1.5 hidden text-sm font-semibold text-coral-tinta; }
+    .campo.is-invalid ~ .error-campo, .was-validated .campo:invalid ~ .error-campo,
+    .is-invalid ~ .error-campo, .grupo-invalido .error-campo { @apply block; }
+    .ayuda { @apply mt-1.5 text-sm text-tinta-suave; }
+    .grupo-campo { @apply flex items-stretch; }
+    .grupo-campo > .unidad { @apply grid place-items-center whitespace-nowrap border-2 border-linea bg-agua-honda px-4 font-bold text-tinta-suave; }
+    .grupo-campo > .unidad:first-child { @apply rounded-l-[6px] border-r-0; }
+    .grupo-campo > .unidad:last-child { @apply rounded-r-[6px] border-l-0; }
+    .grupo-campo > .campo:not(:first-child) { @apply rounded-l-none; }
+    .grupo-campo > .campo:not(:last-child) { @apply rounded-r-none; }
+
+    /* ---- Paneles ---- */
+    .lobulo { @apply rounded-lobulo border border-linea bg-white; }
+    .lobulo-tierra { @apply rounded-lobulo bg-tierra-oscura text-white; }
+    /* Tarjeta que se eleva al pasar el cursor */
+    .tarjeta-viva { transition: transform 0.35s var(--ease-salida), box-shadow 0.35s var(--ease-salida), border-color 0.2s; }
+    @media (hover: hover) {
+        .tarjeta-viva:hover { transform: translateY(-4px); box-shadow: 0 18px 40px -22px rgb(5 43 112 / 0.45); border-color: var(--color-tierra); }
+    }
+    .tarjeta-viva:active { transform: scale(0.985); transition: transform 0.08s ease-out; }
+
+    /*
+     * Plantilla de producto: azul de marca, claro y semitransparente, sobre las fotos de fondo.
+     * La foto del producto va en un recuadro casi blanco para que se vea limpia.
+     */
+    .tarjeta-producto {
+        border-radius: var(--radius-lobulo);
+        border: 1px solid rgb(11 74 59 / 0.18);
+        background: linear-gradient(160deg, rgb(11 74 59 / 0.09), rgb(42 157 111 / 0.04)), #fff;
+    }
+    @media (prefers-reduced-transparency: reduce) { .tarjeta-producto { background-color: #fff; } }
+    @media (hover: hover) { .tarjeta-producto.tarjeta-viva:hover { border-color: var(--color-rialto); box-shadow: 0 18px 40px -22px rgb(11 74 59 / 0.5); } }
+    .foto-producto { background: #fff; }
+
+    /* ---- Estados ---- */
+    .estado { @apply inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-[0.8125rem] font-bold uppercase tracking-[0.03em] leading-tight whitespace-nowrap; }
+    .estado::before { content: ""; @apply size-2 rounded-full bg-current; }
+    .estado-disponible, .estado-confirmado, .estado-convertida, .estado-activo { @apply bg-sabana-clara text-[#14613a]; }
+    .estado-bajo { @apply bg-sol-clara text-sol-tinta; }
+    .estado-agotado, .estado-anulado, .estado-rechazada, .estado-inactivo { @apply bg-coral-clara text-coral-tinta; }
+    .estado-pendiente { @apply bg-laguna-clara text-laguna-tinta; }
+    .estado-info { @apply bg-laguna-clara text-laguna-tinta; }
+    /* Pagos */
+    .estado-pagado, .estado-verificado { @apply bg-sabana-clara text-[#14613a]; }
+    .estado-por_verificar { @apply bg-sol-clara text-sol-tinta; }
+    .estado-sin_pago { @apply bg-laguna-clara text-laguna-tinta; }
+    .estado-parcial { @apply bg-laguna-clara text-laguna-tinta; }
+    .estado-rechazado { @apply bg-coral-clara text-coral-tinta; }
+    .estado-reembolsado, .estado-entregado { @apply bg-laguna-clara text-laguna-tinta; }
+
+    /* ---- Avisos ---- */
+    .aviso { @apply flex gap-3 rounded-[6px] px-4 py-3 text-[0.9375rem]; }
+    .aviso-exito { @apply bg-sabana-clara text-[#0f4a2b]; }
+    .aviso-error { @apply bg-coral-clara text-[#6e1a10]; }
+    .aviso-info { @apply bg-laguna-clara text-[#0f3a61]; }
+    .aviso-atencion { @apply bg-sol-clara text-[#4a3500]; }
+
+    /* ---- Tablas del personal ---- */
+    .tabla { @apply w-full border-collapse text-[0.9375rem]; }
+    .tabla th { @apply border-b-2 border-tierra px-3 py-2.5 text-left text-xs font-extrabold uppercase tracking-[0.08em] text-tierra-oscura; }
+    .tabla td { @apply border-b border-linea px-3 py-3 align-middle; }
+    .tabla tbody tr { transition: background-color 0.15s; }
+    .tabla tbody tr:hover { @apply bg-agua; }
+    .tabla .num { @apply text-right cifra whitespace-nowrap; }
+
+    /*
+     * En el teléfono cada fila se vuelve una ficha: «etiqueta  valor», sin deslizar hacia los lados.
+     * La etiqueta de cada celda la pone app.js (data-etiqueta, tomada del encabezado de su columna).
+     */
+    @media (max-width: 639px) {
+        .tabla thead { display: none; }
+        .tabla, .tabla tbody, .tabla tr, .tabla td { display: block; width: 100%; }
+        .tabla tbody tr { @apply border-b border-linea px-4 py-3; }
+        .tabla tbody tr:hover { background: transparent; }
+        /* La etiqueta flota a la izquierda; todo el contenido de la celda queda junto, alineado a la derecha */
+        .tabla td { @apply border-0 px-0 py-1 text-right; overflow: hidden; }
+        .tabla td::before { content: attr(data-etiqueta); float: left; @apply mr-4 pt-0.5 text-left text-xs font-extrabold uppercase tracking-[0.06em] text-tinta-suave; }
+        .tabla td:not([data-etiqueta])::before, .tabla td[data-etiqueta=""]::before { display: none; }
+        .tabla td:not([data-etiqueta]), .tabla td[data-etiqueta=""] { @apply pt-2; }
+        .tabla td[colspan] { @apply text-center; }
+        .tabla .num { white-space: normal; }
+    }
+
+    /* ---- Paginación ---- */
+    .paginas { @apply flex flex-wrap items-center gap-1.5; }
+    .paginas a, .paginas span { @apply grid min-w-11 h-11 place-items-center rounded-[6px] px-3 font-bold cifra; }
+    .paginas a { @apply bg-white border-2 border-linea hover:border-tierra; }
+    .paginas [aria-current] { @apply bg-tierra text-white; }
+    .paginas .inactiva { @apply text-tinta-suave/60; }
+
+    .img-lobulo { clip-path: none; }
+}
+
+/* Cifras tabulares: precios, cantidades y códigos se alinean en columna */
+@utility cifra {
+    font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ================= Movimiento =================
+ * Con JavaScript, lo marcado con data-revelar entra subiendo al aparecer en pantalla; sin JavaScript
+ * (o con «reducir movimiento») todo se ve desde el principio.
+ */
+@keyframes subir { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.js [data-entrar] { animation: subir 0.45s var(--ease-salida) both; animation-delay: calc(var(--orden, 0) * 60ms); }
+.js [data-revelar] { opacity: 0; transform: translateY(20px); transition: opacity 0.5s var(--ease-salida), transform 0.5s var(--ease-salida); transition-delay: calc(var(--orden, 0) * 60ms); }
+.js [data-revelar].visible { opacity: 1; transform: none; }
+/* El título del panel se levanta al abrir la página y el relieve aparece al final, como si se troquelara */
+@keyframes titulo-levanta {
+    0% { opacity: 0; transform: perspective(700px) rotateX(-75deg) translateY(0.25em); text-shadow: none; }
+    60% { opacity: 1; transform: perspective(700px) rotateX(8deg); text-shadow: none; }
+    100% { transform: none; }
+}
+.js .titulo-3d { animation: titulo-levanta 0.75s var(--ease-salida) both; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: reduce) { .js .titulo-3d { animation: none; } }
+
+/* Portada: las fotos se relevan con un zoom lento (efecto Ken Burns) */
+.diapositiva { opacity: 0; transform: scale(1.05); transition: opacity 1.2s ease, transform 7s linear; }
+.diapositiva.activa { opacity: 1; transform: scale(1); }
+/* Barra de avance del punto activo */
+@keyframes avanzar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.punto-progreso { transform-origin: left center; animation: avanzar var(--duracion, 6s) linear forwards; }
+/* Punto que late en el sello y rueda del indicador «desliza» */
+@keyframes latir { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+.latido { animation: latir 2s ease-in-out infinite; }
+@keyframes bajar { 0% { transform: translateY(0); opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(0); opacity: 0; } }
+.rueda-scroll { animation: bajar 1.8s ease-in-out infinite; }
+
+/* ---- Aviso flotante (agregar sin recargar) ---- */
+.toast {
+    position: fixed; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 60;
+    transform: translate(-50%, 140%); opacity: 0;
+    transition: transform 0.35s var(--ease-salida), opacity 0.2s;
+}
+.toast[data-visible] { transform: translate(-50%, 0); opacity: 1; }
+
+/* Hoja que se arrastra con el dedo (panel de filtros en el celular): agarradera visible */
+.agarradera { touch-action: none; cursor: grab; }
+.agarradera:active { cursor: grabbing; }
+
+@media (prefers-reduced-motion: reduce) {
+    .toast { transform: translate(-50%, 0); pointer-events: none; transition: opacity 0.2s ease !important; }
+    .toast[data-visible] { pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 63.98rem) {
+    .panel-movil { transform: none !important; translate: none !important; transition: opacity 0.2s ease !important; }
+    .panel-movil:not([data-abierto]) { opacity: 0; visibility: hidden; }
+}
+
+/* Spinner de los botones en espera */
+.girando { width: 1em; height: 1em; border-radius: 999px; border: 2.5px solid currentColor; border-right-color: transparent; animation: girar 0.7s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }

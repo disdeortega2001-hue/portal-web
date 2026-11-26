@@ -1,0 +1,19 @@
+<%- include('../partials/layout-top', { titulo: 'Cargar Excel' }) %>
+<%- include('../partials/encabezado', {
+    volver: '/admin/productos',
+    volverTexto: 'Productos',
+    titulo: 'Cargar catálogo desde Excel',
+    subtituloHtml: 'Importa o actualiza productos desde un archivo .xlsx.',
+    accionesHtml: `<a href="/admin/productos/cargar-excel/plantilla" class="btn btn-linea">${h.iconSvg('descarga', 'size-4')} Descargar plantilla</a>`
+}) %>
+
+<form method="POST" action="/admin/productos/cargar-excel" enctype="multipart/form-data" class="lobulo max-w-xl space-y-5 p-6 sm:p-8">
+    <div>
+        <label for="archivo" class="etiqueta">Archivo Excel (.xlsx) *</label>
+        <input type="file" id="archivo" name="archivo" accept=".xlsx,.xls" class="campo" required>
+        <p class="ayuda">Columnas esperadas: codigo_fabrica, nombre, marca, categoria, precio, stock, compatibilidad, descripcion.</p>
+    </div>
+    <button class="btn btn-tierra btn-grande">Procesar e importar <span class="chip"><%- h.iconSvg('excel', 'size-4') %></span></button>
+</form>
+
+<%- include('../partials/layout-bottom') %>

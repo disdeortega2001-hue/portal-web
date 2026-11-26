@@ -1,0 +1,29 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Crear cuenta</h1>
+  <p class="mt-2 text-white/80">Regístrate para guardar tus cotizaciones y seguir tus pedidos desde tu teléfono.</p>
+`;
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+%>
+<%- include('../partials/layout-top', { titulo: 'Crear cuenta', cabeceraHtml }) %>
+
+<div class="mx-auto max-w-xl">
+    <form method="POST" action="/registro" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
+        <%- include('../partials/campos-cliente', { recordado: null, correoObligatorio: true }) %>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+                <label for="contrasena" class="etiqueta">Contraseña *</label>
+                <input type="password" id="contrasena" name="contrasena" class="campo <%= errs.contrasena ? 'is-invalid' : '' %>" required minlength="8" autocomplete="new-password">
+                <p class="error-campo"><%= errs.contrasena || 'Mínimo 8 caracteres.' %></p>
+            </div>
+            <div>
+                <label for="contrasena_confirmacion" class="etiqueta">Repite la contraseña *</label>
+                <input type="password" id="contrasena_confirmacion" name="contrasena_confirmacion" class="campo" required minlength="8" autocomplete="new-password">
+            </div>
+        </div>
+        <button class="btn btn-tierra btn-grande w-full">Crear mi cuenta <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+    </form>
+    <p class="mt-5 text-center">¿Ya tienes cuenta? <a href="/ingresar" class="enlace">Ingresar</a></p>
+</div>
+
+<%- include('../partials/layout-bottom') %>

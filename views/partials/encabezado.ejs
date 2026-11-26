@@ -1,0 +1,10 @@
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div class="min-w-0">
+        <% if (typeof volver !== 'undefined' && volver) { %>
+            <a href="<%= volver %>" class="mb-2 inline-flex items-center gap-1.5 text-sm font-bold text-tierra hover:underline"><%- h.iconSvg('flecha-izq', 'size-4 shrink-0') %> <%= volverTexto %></a>
+        <% } %>
+        <h1 class="titular titulo-3d text-4xl lg:text-[2.75rem]"><%= titulo %></h1>
+        <% if (typeof subtituloHtml !== 'undefined' && subtituloHtml) { %><div class="apoyo mt-2"><%- subtituloHtml %></div><% } %>
+    </div>
+    <% if (typeof accionesHtml !== 'undefined' && accionesHtml) { %><div class="flex flex-wrap gap-2"><%- accionesHtml %></div><% } %>
+</div>

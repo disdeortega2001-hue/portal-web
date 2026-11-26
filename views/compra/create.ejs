@@ -1,0 +1,147 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-5xl sm:text-6xl">Finalizar <em>compra</em></h1>
+  <p class="mt-3 max-w-2xl text-lg text-white/80">Elige cómo pagas y cómo recibes. Tu pedido queda reservado a tu nombre y lo confirmamos al verificar el pago.</p>
+`;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const primerMetodo = Object.keys(metodos)[0] || 'efectivo';
+const metodoInicial = oldVals.metodo_pago || primerMetodo;
+const enLineaKeys = Object.entries(metodos).filter(([, m]) => m.en_linea).map(([k]) => k);
+const monedasPorMetodo = {};
+for (const [k, m] of Object.entries(metodos)) monedasPorMetodo[k] = m.moneda;
+for (const [k, o] of Object.entries(h.OPCIONES_CREDITO)) monedasPorMetodo[k] = o.moneda;
+%>
+<%- include('../partials/layout-top', { titulo: 'Finalizar compra', cabeceraHtml }) %>
+
+<form method="POST" action="/comprar" class="needs-validation grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10" novalidate
+      x-data="{ metodo: '<%= h.escapeHtml(metodoInicial) %>', enLinea: <%= JSON.stringify(enLineaKeys).replace(/"/g, '&quot;') %>, monedas: <%= JSON.stringify(monedasPorMetodo).replace(/"/g, '&quot;') %> }">
+    <div class="space-y-8">
+        <% if (errs.carrito) { %><div class="aviso aviso-error" role="alert"><%- h.iconSvg('alerta') %> <%= errs.carrito %></div><% } %>
+
+        <section aria-labelledby="t-cliente">
+            <h2 id="t-cliente" class="seccion-titulo">Tus datos</h2>
+            <% if (cliente) { %>
+                <div class="lobulo mt-3 flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+                    <div>
+                        <p class="font-bold"><%= cliente.nombre %></p>
+                        <p class="apoyo text-sm cifra"><%= cliente.identificacion %> · <%= cliente.telefono %></p>
+                        <p class="apoyo text-sm"><%= cliente.direccion %></p>
+                    </div>
+                </div>
+            <% } else { %>
+                <p class="apoyo mt-1 text-sm">No necesitas crear cuenta. ¿Ya tienes una? <a href="/ingresar" class="enlace">Ingresa</a> para no escribirlos.</p>
+                <div class="lobulo mt-3 space-y-4 p-4 sm:p-5">
+                    <%- include('../partials/campos-cliente', { recordado, sinCorreo: true }) %>
+                    <label class="flex cursor-pointer gap-3">
+                        <input type="checkbox" name="recordar" value="1" class="mt-0.5" <%= (oldVals.recordar || recordado) ? 'checked' : '' %>>
+                        <span><span class="font-semibold">Recordar mis datos en este teléfono</span>
+                            <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el teléfono es prestado.</span></span>
+                    </label>
+                </div>
+            <% } %>
+        </section>
+
+        <fieldset>
+            <legend class="seccion-titulo">¿Cómo vas a pagar?</legend>
+            <% if (errs.metodo_pago) { %><p class="error-campo !block"><%= errs.metodo_pago %></p><% } %>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <% for (const [clave, metodo] of Object.entries(metodos)) { %>
+                    <% const r = resumenes[metodo.moneda]; %>
+                    <label class="lobulo tarjeta-viva flex cursor-pointer gap-3 p-4 has-[:checked]:border-tierra has-[:checked]:shadow-[0_0_0_1px_var(--color-tierra)]">
+                        <input type="radio" name="metodo_pago" value="<%= clave %>" x-model="metodo" class="mt-1" required>
+                        <span>
+                            <span class="block font-extrabold uppercase"><%= metodo.nombre %></span>
+                            <span class="apoyo block text-sm"><%= metodo.descripcion %></span>
+                            <span class="mt-2 block text-sm font-bold text-tierra cifra">
+                                <%= metodo.moneda === 'USD' ? `Pagas ${h.formatUsd(r.total)} (con IGTF)` : `Pagas ${h.formatBs(r.total_bs)} (con IVA)` %>
+                            </span>
+                        </span>
+                    </label>
+                <% } %>
+            </div>
+            <% if (credito) { %>
+                <div class="mt-5">
+                    <p class="flex flex-wrap items-baseline justify-between gap-2 text-sm font-extrabold uppercase tracking-[0.06em] text-tierra-oscura">
+                        Tu crédito con Rialto 7
+                        <span class="apoyo font-semibold normal-case tracking-normal cifra">
+                            <%= credito.disponible === null ? 'Sin límite' : `Disponible: ${h.formatUsd(credito.disponible)}` %>
+                            <% if (credito.deuda > 0) { %> · debes <%= h.formatUsd(credito.deuda) %><% } %>
+                        </span>
+                    </p>
+                    <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                        <% for (const [clave, opcion] of Object.entries(credito.opciones)) { %>
+                            <% const r = resumenes[opcion.moneda]; %>
+                            <label class="lobulo tarjeta-viva flex gap-3 p-4 has-[:checked]:border-tierra has-[:checked]:shadow-[0_0_0_1px_var(--color-tierra)] <%= opcion.alcanza ? 'cursor-pointer' : 'opacity-60' %>">
+                                <input type="radio" name="metodo_pago" value="<%= clave %>" x-model="metodo" class="mt-1" required <%= !opcion.alcanza ? 'disabled' : '' %>>
+                                <span>
+                                    <span class="block font-extrabold uppercase"><%= opcion.nombre %></span>
+                                    <span class="apoyo block text-sm"><%= opcion.descripcion %></span>
+                                    <span class="mt-2 block text-sm font-bold text-tierra cifra">
+                                        <%= opcion.moneda === 'USD' ? `Debes ${h.formatUsd(r.total)} (con IGTF)` : `Debes ${h.formatBs(r.total_bs)} (con IVA)` %>
+                                    </span>
+                                    <% if (!opcion.alcanza) { %>
+                                        <span class="mt-1 block text-sm font-semibold text-coral-tinta"><%= credito.vencido ? 'Tienes un crédito vencido: abona para volver a usarlo.' : 'Pasa de tu crédito disponible.' %></span>
+                                    <% } %>
+                                </span>
+                            </label>
+                        <% } %>
+                    </div>
+                </div>
+            <% } %>
+            <div class="aviso aviso-info mt-4" aria-live="polite">
+                <%- h.iconSvg('info') %>
+                <% if (credito) { %>
+                    <p x-show="metodo.startsWith('credito')" x-cloak>
+                        Confirmamos tu pedido y te avisamos para retirarlo. Abonas cuando quieras, desde tu pedido o en la tienda, y cada 30 días te recordamos el saldo.
+                    </p>
+                <% } %>
+                <p x-show="enLinea.includes(metodo)">
+                    Al confirmar te mostramos los datos para pagar. Luego reportas la referencia y el comprobante desde tu pedido; lo verificamos y te avisamos por teléfono.
+                </p>
+                <p x-show="!metodo.startsWith('credito') && !enLinea.includes(metodo)" x-cloak>
+                    Pagas al retirar en el Edificio Campagna. Te escribimos por WhatsApp cuando tu pedido esté listo.
+                </p>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend class="seccion-titulo">¿Cómo lo recibes?</legend>
+            <% if (errs.entrega) { %><p class="error-campo !block"><%= errs.entrega %></p><% } %>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <% for (const [valor, titulo, texto] of [['retiro', 'Retiro en la tienda', 'Av. Las Industrias, Edificio Campagna, Valle de la Pascua.'], ['envio', 'Envío a coordinar', 'Te contactamos para acordar el transporte y su costo.']]) { %>
+                    <label class="lobulo flex cursor-pointer gap-3 p-4 has-[:checked]:border-tierra has-[:checked]:shadow-[0_0_0_1px_var(--color-tierra)]">
+                        <input type="radio" name="entrega" value="<%= valor %>" class="mt-1" required <%= (oldVals.entrega || 'retiro') === valor ? 'checked' : '' %>>
+                        <span><span class="block font-extrabold uppercase"><%= titulo %></span><span class="apoyo block text-sm"><%= texto %></span></span>
+                    </label>
+                <% } %>
+            </div>
+        </fieldset>
+
+        <div>
+            <label for="observaciones" class="etiqueta">Observaciones (opcional)</label>
+            <textarea id="observaciones" name="observaciones" class="campo" rows="2" maxlength="500" placeholder="Ej. retiro el sábado en la mañana"><%= oldVals.observaciones || '' %></textarea>
+        </div>
+    </div>
+
+    <div class="space-y-5 lg:sticky lg:top-24 lg:self-start">
+        <section class="lobulo p-4 sm:p-5" aria-labelledby="t-productos">
+            <h2 id="t-productos" class="seccion-titulo">Tu pedido</h2>
+            <ul class="mt-3 divide-y divide-linea">
+                <% for (const linea of resumenes.USD.lineas) { %>
+                    <li class="flex justify-between gap-3 py-2 text-sm">
+                        <span><span class="font-bold cifra"><%= linea.cantidad %> ×</span> <%= linea.producto.nombre %></span>
+                        <span class="whitespace-nowrap font-bold cifra"><%= h.formatUsd(linea.subtotal) %></span>
+                    </li>
+                <% } %>
+            </ul>
+            <a href="/carrito" class="enlace mt-2 inline-block text-sm">Cambiar cantidades</a>
+        </section>
+        <div x-show="monedas[metodo] !== 'VES'"><%- include('../partials/resumen', { r: resumenes.USD }) %></div>
+        <div x-show="monedas[metodo] === 'VES'" x-cloak><%- include('../partials/resumen', { r: resumenes.VES }) %></div>
+        <button class="btn btn-sol btn-grande w-full" data-cargando="Registrando tu pedido…">Confirmar compra <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+        <p class="apoyo text-sm">Al confirmar aceptas los <a href="/terminos" class="enlace">términos de venta</a>. El precio queda fijo en tu pedido.</p>
+    </div>
+</form>
+
+<%- include('../partials/layout-bottom') %>

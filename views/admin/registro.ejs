@@ -1,0 +1,82 @@
+<%
+const f = typeof filtros !== 'undefined' && filtros ? filtros : { q: '', usuario: '', accion: '', entidad: '', desde: '', hasta: '' };
+const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => Boolean(v))).toString();
+const exportUrl = '/admin/registro-de-cambios/exportar' + (qs ? '?' + qs : '');
+%>
+<%- include('../partials/layout-top', { titulo: 'Registro de cambios' }) %>
+<%- include('../partials/encabezado', {
+    titulo: 'Registro de cambios',
+    subtituloHtml: `Bitácora completa de acciones del sistema (${registros.length}${typeof totalRegistros !== 'undefined' && totalRegistros !== registros.length ? ' de ' + totalRegistros : ''} eventos).`,
+    accionesHtml: `<a href="${exportUrl}" class="btn btn-sol">${h.iconSvg('excel', 'size-4')} Exportar Excel</a>`
+}) %>
+
+<form method="GET" action="/admin/registro-de-cambios" class="lobulo mb-6 grid gap-3 p-5 sm:grid-cols-3 lg:grid-cols-6 items-end">
+    <div class="sm:col-span-2 lg:col-span-2">
+        <label for="f-q" class="etiqueta">Buscar</label>
+        <input type="search" id="f-q" name="q" value="<%= f.q %>" class="campo" placeholder="Usuario, pedido, detalle...">
+    </div>
+    <div>
+        <label for="f-usuario" class="etiqueta">Usuario</label>
+        <select id="f-usuario" name="usuario" class="campo">
+            <option value="">Todos</option>
+            <% for (const uOpt of (usuariosFiltro || [])) { %>
+                <option value="<%= uOpt %>" <%= f.usuario === uOpt ? 'selected' : '' %>><%= uOpt %></option>
+            <% } %>
+        </select>
+    </div>
+    <div>
+        <label for="f-accion" class="etiqueta">Acción</label>
+        <select id="f-accion" name="accion" class="campo">
+            <option value="">Todas</option>
+            <% for (const aOpt of (accionesFiltro || [])) { %>
+                <option value="<%= aOpt %>" <%= f.accion === aOpt ? 'selected' : '' %>><%= aOpt %></option>
+            <% } %>
+        </select>
+    </div>
+    <div>
+        <label for="f-entidad" class="etiqueta">Módulo / Entidad</label>
+        <select id="f-entidad" name="entidad" class="campo">
+            <option value="">Todas</option>
+            <% for (const eOpt of (entidadesFiltro || [])) { %>
+                <option value="<%= eOpt %>" <%= f.entidad === eOpt ? 'selected' : '' %>><%= eOpt %></option>
+            <% } %>
+        </select>
+    </div>
+    <div class="flex gap-2">
+        <button class="btn btn-tierra flex-1">Filtrar</button>
+        <% if (qs) { %>
+            <a href="/admin/registro-de-cambios" class="btn btn-linea">Limpiar</a>
+        <% } %>
+    </div>
+    <div>
+        <label for="f-desde" class="etiqueta">Desde</label>
+        <input type="date" id="f-desde" name="desde" value="<%= f.desde %>" class="campo cifra">
+    </div>
+    <div>
+        <label for="f-hasta" class="etiqueta">Hasta</label>
+        <input type="date" id="f-hasta" name="hasta" value="<%= f.hasta %>" class="campo cifra">
+    </div>
+</form>
+
+<div class="lobulo overflow-hidden">
+    <table class="tabla">
+        <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Detalle</th></tr></thead>
+        <tbody>
+            <% if (registros.length === 0) { %>
+                <tr><td colspan="5" class="apoyo py-8 text-center">No hay eventos que coincidan con esos filtros.</td></tr>
+            <% } else { %>
+                <% for (const r of registros) { %>
+                    <tr>
+                        <td class="cifra whitespace-nowrap"><%= h.formatFechaHora(r.fecha) %></td>
+                        <td><%= r.usuario_nombre %></td>
+                        <td class="font-bold"><%= r.accion %></td>
+                        <td><%= r.entidad %></td>
+                        <td class="text-sm text-tinta-suave"><%= r.detalle %></td>
+                    </tr>
+                <% } %>
+            <% } %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('../partials/layout-bottom') %>

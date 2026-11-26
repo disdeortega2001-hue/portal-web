@@ -1,0 +1,22 @@
+<%
+const paramName = typeof param !== 'undefined' ? param : 'estado';
+const busq = typeof busqueda !== 'undefined' ? busqueda : '';
+const atenc = typeof atencion !== 'undefined' ? atencion : [];
+%>
+<nav class="sin-barra -mx-4 mb-5 overflow-x-auto px-4 sm:mx-0 sm:px-0" aria-label="Filtrar por estado">
+    <ul class="segmentos">
+        <% for (const [valor, texto] of Object.entries(opciones)) { %>
+            <% const n = (typeof conteos !== 'undefined' && conteos[valor] !== undefined) ? conteos[valor] : null; %>
+            <% const qs = new URLSearchParams({ [paramName]: valor, ...(busq ? { q: busq } : {}) }).toString(); %>
+            <li>
+                <a href="<%= baseUrl %>?<%= qs %>" class="segmento" data-estado="<%= valor %>" <%- actual === valor ? 'aria-current="page"' : '' %>>
+                    <span class="punto" aria-hidden="true"></span>
+                    <%= texto %>
+                    <% if (n !== null) { %>
+                        <span class="conteo cifra <%= (n > 0 && atenc.includes(valor)) ? 'conteo-atencion' : '' %>" aria-label="<%= n %> <%= n === 1 ? 'registro' : 'registros' %>"><%= n %></span>
+                    <% } %>
+                </a>
+            </li>
+        <% } %>
+    </ul>
+</nav>

@@ -1,0 +1,210 @@
+<%
+const cabeceraHtml = `
+  ${!sinCuenta ? `<a href="/mi-cuenta/pedidos" class="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-white/80 hover:text-white">${h.iconSvg('flecha-izq', 'size-4')} Mis pedidos</a>` : ''}
+  <h1 class="titular text-4xl sm:text-5xl">Pedido <em class="cifra">${h.escapeHtml(pedido.codigo)}</em></h1>
+  <p class="mt-3 flex flex-wrap items-center gap-2 text-white/85">
+    <span class="cifra">${h.formatFechaHora(pedido.fecha)}</span>
+    <span class="estado estado-${pedido.estado}">${pedido.estado.charAt(0).toUpperCase() + pedido.estado.slice(1)}</span>
+    <span class="estado estado-${pedido.estado_pago}">${pedido.estado_pago.replace('_', ' ')}</span>
+    ${pedido.entregado_en ? `<span class="estado estado-entregado">${pedido.entrega === 'envio' ? 'Entregado' : 'Retirado'}</span>` : ''}
+  </p>
+`;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const abonado = db.abonadoUsd(pedido);
+const saldo = db.saldoUsd(pedido);
+const saldoBs = db.saldoBs(pedido);
+const pagado = pedido.estado_pago === 'pagado';
+const tieneComprobante = pedido.estado === 'confirmado' && (pagado || abonado > 0);
+const metodoDef = pedido.metodo_pago ? h.METODOS_PAGO[pedido.metodo_pago] : null;
+const enLinea = Boolean(metodoDef?.en_linea);
+const datosPago = pedido.metodo_pago ? (db.metodosDisponibles()[pedido.metodo_pago]?.datos || {}) : {};
+const aceptaReporte = pedido.estado !== 'anulado' && !pagado && pedido.estado_pago !== 'por_verificar' && (pedido.a_credito || enLinea);
+const puedeCancelar = pedido.estado === 'pendiente' && abonado === 0 && pedido.estado_pago !== 'por_verificar';
+const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
+%>
+<%- include('../partials/layout-top', { titulo: 'Pedido ' + pedido.codigo, cabeceraHtml }) %>
+
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10">
+    <div class="space-y-8">
+        <% if (sinCuenta) { %>
+            <section class="aviso aviso-info" aria-labelledby="t-enlace">
+                <%- h.iconSvg('info') %>
+                <div class="min-w-0 flex-1">
+                    <p id="t-enlace" class="font-bold">Guarda este enlace para ver tu pedido y reportar el pago</p>
+                    <p class="text-sm">Compraste sin cuenta: con este enlace vuelves cuando quieras.</p>
+                    <input id="enlace-pedido" type="text" readonly value="<%= urlPedido %>" class="campo mt-2 w-full text-sm" data-seleccionar>
+                    <a href="<%= h.compartirWhatsapp(`Mi pedido ${pedido.codigo} en Rialto 7: ${urlPedido}`) %>" target="_blank" rel="noopener" class="enlace mt-2 inline-block text-sm">Enviármelo por WhatsApp</a>
+                </div>
+            </section>
+        <% } %>
+
+        <% if (tieneComprobante) { %>
+            <section aria-labelledby="t-comprobante" class="sobre-azul relative overflow-hidden rounded-[10px] bg-tierra-oscura p-6 text-white sm:p-8">
+                <%- include('../partials/arcos', { className: 'absolute inset-y-0 right-0 h-full w-80' }) %>
+                <div class="relative">
+                    <% if (pedido.entregado_en) { %>
+                        <h2 id="t-comprobante" class="titular text-3xl">Pedido <em><%= pedido.entrega === 'envio' ? 'entregado' : 'retirado' %></em></h2>
+                        <p class="mt-3 max-w-[55ch] text-white/85">El <span class="cifra"><%= h.formatFechaHora(pedido.entregado_en) %></span>. Lo recibió <strong><%= pedido.recibido_por %></strong><% if (pedido.recibido_por_identificacion) { %> (C.I. <span class="cifra"><%= pedido.recibido_por_identificacion %></span>)<% } %>.</p>
+                    <% } else { %>
+                        <h2 id="t-comprobante" class="titular text-3xl">Pago <em>verificado</em></h2>
+                        <p class="mt-3 max-w-[55ch] text-white/85"><%= pedido.entrega === 'envio' ? 'Tu pedido está confirmado. Te contactamos para coordinar el envío.' : 'Tu pedido está confirmado y listo para retirar en la tienda: Av. Las Industrias, Edificio Campagna, Valle de la Pascua.' %></p>
+                    <% } %>
+                    <a href="<%= urlComprobante %>" target="_blank" rel="noopener" class="btn btn-sol mt-5">Descargar comprobante de pago <span class="chip"><%- h.iconSvg('pdf', 'size-4') %></span></a>
+                </div>
+            </section>
+        <% } else if (pedido.a_credito && pedido.estado !== 'anulado') { %>
+            <section aria-labelledby="t-credito" class="sobre-azul relative overflow-hidden rounded-[10px] bg-tierra-oscura p-6 text-white sm:p-8">
+                <%- include('../partials/arcos', { className: 'absolute inset-y-0 right-0 h-full w-80' }) %>
+                <div class="relative">
+                    <h2 id="t-credito" class="titular text-3xl">Compra a <em>crédito</em></h2>
+                    <p class="mt-4 text-white/80">Saldo pendiente</p>
+                    <p class="titular text-4xl text-sol cifra sm:text-5xl"><%= h.formatUsd(saldo) %></p>
+                    <p class="mt-1 text-white/75 cifra"><%= h.formatBs(saldoBs) %> a la tasa de hoy · abonado <%= h.formatUsd(abonado) %> de <%= h.formatUsd(pedido.total) %></p>
+                    <% if (pedido.estado_pago === 'por_verificar') { %>
+                        <p class="mt-4 rounded-[8px] bg-white/10 px-4 py-3">Estamos verificando tu último abono.</p>
+                    <% } %>
+                    <% if (pedido.credito_vence_en && !pagado) { %>
+                        <p class="mt-4 font-bold">Vence el <span class="cifra"><%= h.formatFecha(pedido.credito_vence_en) %></span></p>
+                    <% } %>
+                    <% if (!sinCuenta) { %><a href="/mi-cuenta/estado-de-cuenta" class="btn btn-linea-clara btn-mini mt-4"><%- h.iconSvg('pdf', 'size-4') %> Estado de cuenta</a><% } %>
+                </div>
+            </section>
+        <% } else if (pedido.estado_pago === 'por_verificar') { %>
+            <section aria-labelledby="t-verificando" class="sobre-azul relative overflow-hidden rounded-[10px] bg-tierra-oscura p-6 text-white sm:p-8">
+                <%- include('../partials/arcos', { className: 'absolute inset-y-0 right-0 h-full w-80' }) %>
+                <div class="relative">
+                    <h2 id="t-verificando" class="titular text-3xl">Estamos verificando <em>tu pago</em></h2>
+                    <p class="mt-3 max-w-[55ch] text-white/85">Revisamos la referencia en el banco. Cuando quede verificado, confirmamos tu pedido y te escribimos al <%= cliente.telefono %>.</p>
+                </div>
+            </section>
+        <% } else if (pedido.estado !== 'anulado' && !pagado) { %>
+            <section aria-labelledby="t-pagar" class="sobre-azul relative overflow-hidden rounded-[10px] bg-tierra-oscura p-6 text-white sm:p-8">
+                <%- include('../partials/arcos', { className: 'absolute inset-y-0 right-0 h-full w-80' }) %>
+                <div class="relative">
+                    <h2 id="t-pagar" class="titular text-3xl">Paga con <em><%= metodoDef?.nombre || 'Efectivo en tienda' %></em></h2>
+                    <p class="mt-2 text-white/80">Monto a pagar</p>
+                    <p class="titular text-4xl text-sol cifra sm:text-5xl"><%= pedido.moneda_pago === 'USD' ? h.formatUsd(pedido.total) : h.formatBs(pedido.total_bs) %></p>
+                    <% if (enLinea) { %>
+                        <% if (Object.keys(datosPago).length > 0) { %>
+                            <dl class="mt-5 grid gap-3 sm:grid-cols-2">
+                                <% for (const [etiqueta, valor] of Object.entries(datosPago)) { %>
+                                    <div class="rounded-[8px] bg-white/10 px-4 py-3"><dt class="text-xs font-extrabold uppercase tracking-[0.08em] text-white/70"><%= etiqueta %></dt><dd class="mt-0.5 text-lg font-bold cifra"><%= valor %></dd></div>
+                                <% } %>
+                            </dl>
+                        <% } %>
+                        <p class="mt-4 text-sm text-white/75">Cuando pagues, repórtalo abajo con la referencia.</p>
+                    <% } else { %>
+                        <p class="mt-4 text-white/85">Pagas al retirar en la tienda: Av. Las Industrias, Edificio Campagna, Valle de la Pascua.</p>
+                    <% } %>
+                </div>
+            </section>
+        <% } %>
+
+        <% if (aceptaReporte) { %>
+            <section aria-labelledby="t-reporte">
+                <h2 id="t-reporte" class="titular subrayado text-3xl text-rialto"><%= pedido.a_credito ? 'Reporta un abono' : 'Reporta tu pago' %></h2>
+                <form method="POST" action="<%= urlPago %>" enctype="multipart/form-data" class="needs-validation lobulo mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-6" novalidate
+                      <% if (pedido.a_credito) { %>x-data="{ metodo: '<%= h.escapeHtml(oldVals.metodo || primerMetodoAbono) %>', metodos: <%= JSON.stringify(metodosAbono).replace(/"/g, '&quot;') %>, usd: <%= saldo %>, bs: <%= saldoBs %> }"<% } %>>
+                    <% if (pedido.a_credito) { %>
+                        <div class="sm:col-span-2">
+                            <label for="metodo" class="etiqueta">¿Con qué pagaste? *</label>
+                            <select id="metodo" name="metodo" class="campo" required x-model="metodo" @change="$refs.monto.value = metodos[metodo].moneda === 'USD' ? usd : bs">
+                                <% for (const [clave, m] of Object.entries(metodosAbono)) { %>
+                                    <option value="<%= clave %>"><%= m.nombre %> (<%= m.moneda === 'USD' ? 'USD' : 'Bs.' %>)</option>
+                                <% } %>
+                            </select>
+                            <% for (const [clave, m] of Object.entries(metodosAbono)) { %>
+                                <dl class="mt-3 grid gap-2 sm:grid-cols-3" x-show="metodo === '<%= clave %>'" x-cloak>
+                                    <% for (const [et, val] of Object.entries(m.datos)) { %>
+                                        <div class="rounded-[6px] bg-agua-honda px-3 py-2"><dt class="text-xs font-extrabold uppercase tracking-[0.08em] text-tinta-suave"><%= et %></dt><dd class="font-bold cifra"><%= val %></dd></div>
+                                    <% } %>
+                                </dl>
+                            <% } %>
+                        </div>
+                    <% } %>
+                    <div>
+                        <label for="referencia" class="etiqueta">Número de referencia *</label>
+                        <input type="text" id="referencia" name="referencia" value="<%= oldVals.referencia || '' %>" class="campo cifra <%= errs.referencia ? 'is-invalid' : '' %>" required minlength="4" maxlength="60" autocomplete="off">
+                        <p class="error-campo"><%= errs.referencia || 'Escribe la referencia que te dio el banco.' %></p>
+                    </div>
+                    <div>
+                        <label for="fecha_pago" class="etiqueta">Fecha del pago *</label>
+                        <input type="date" id="fecha_pago" name="fecha_pago" value="<%= oldVals.fecha_pago || h.formatDateInput(new Date()) %>" max="<%= h.formatDateInput(new Date()) %>" min="<%= h.formatDateInput(pedido.fecha) %>" class="campo cifra" required>
+                    </div>
+                    <div>
+                        <% const monDef = pedido.a_credito ? (metodosAbono[primerMetodoAbono]?.moneda || 'VES') : (metodoDef?.moneda || 'USD'); %>
+                        <% const montoSug = pedido.a_credito ? (monDef === 'USD' ? saldo : saldoBs) : (monDef === 'USD' ? pedido.total : pedido.total_bs); %>
+                        <label for="monto" class="etiqueta">Monto pagado *</label>
+                        <div class="grupo-campo">
+                            <span class="unidad" <% if (pedido.a_credito) { %>x-text="metodos[metodo].moneda === 'USD' ? 'USD' : 'Bs.'"<% } %>><%= monDef === 'USD' ? 'USD' : 'Bs.' %></span>
+                            <input type="number" id="monto" name="monto" x-ref="monto" value="<%= oldVals.monto || montoSug %>" class="campo cifra" data-solo-decimal required min="0.01" max="99999999" step="0.01">
+                        </div>
+                    </div>
+                    <div>
+                        <label for="comprobante" class="etiqueta">Comprobante (opcional)</label>
+                        <input type="file" id="comprobante" name="comprobante" accept="image/jpeg,image/png,image/webp,application/pdf" class="campo">
+                        <p class="ayuda">Captura o PDF, hasta 5 MB.</p>
+                    </div>
+                    <button class="btn btn-sol btn-grande sm:col-span-2 sm:justify-self-start" data-cargando="Enviando…"><%= pedido.a_credito ? 'Reportar abono' : 'Reportar pago' %> <span class="chip"><%- h.iconSvg('enviar', 'size-4') %></span></button>
+                </form>
+            </section>
+        <% } %>
+
+        <% if (pedido.estado === 'anulado') { %>
+            <div class="aviso aviso-error" role="status"><%- h.iconSvg('alerta') %>
+                <p><strong>Pedido anulado.</strong> <%= pedido.motivo_anulacion || '' %> <%= pedido.estado_pago === 'reembolsado' ? 'Te devolvemos el dinero por el mismo medio de pago.' : '' %></p>
+            </div>
+        <% } else if (pedido.devolucion_solicitada_en) { %>
+            <div class="aviso aviso-atencion" role="status"><%- h.iconSvg('info') %>
+                <p><strong>Solicitaste cancelar o devolver este pedido</strong> el <span class="cifra"><%= h.formatFecha(pedido.devolucion_solicitada_en) %></span>: «<%= pedido.devolucion_motivo %>».</p>
+            </div>
+        <% } else { %>
+            <details class="lobulo p-4 sm:p-5">
+                <summary class="cursor-pointer font-bold text-coral-tinta"><%= puedeCancelar ? '¿Quieres cancelar este pedido?' : '¿Necesitas devolver este pedido?' %></summary>
+                <form method="POST" action="<%= urlDevolucion %>" class="needs-validation mt-4 space-y-3" novalidate>
+                    <label for="motivo" class="etiqueta">Motivo *</label>
+                    <textarea id="motivo" name="motivo" rows="2" class="campo" required minlength="5" maxlength="500" placeholder="Ej. pedí el repuesto equivocado"></textarea>
+                    <p class="ayuda"><%= puedeCancelar ? 'Como aún no lo pagas, se cancela de inmediato.' : 'Revisamos tu solicitud y te contactamos para recibir los productos y devolverte el dinero.' %></p>
+                    <button class="btn btn-linea !border-coral-tinta !text-coral-tinta"><%= puedeCancelar ? 'Cancelar pedido' : 'Solicitar devolución' %></button>
+                </form>
+            </details>
+        <% } %>
+
+        <% if (pagos.length > 0) { %>
+            <section aria-labelledby="t-pagos">
+                <h2 id="t-pagos" class="seccion-titulo">Tus pagos</h2>
+                <ul class="mt-3 space-y-2">
+                    <% for (const p of pagos) { %>
+                        <li class="lobulo flex flex-wrap items-center justify-between gap-3 p-4">
+                            <div>
+                                <p class="font-bold"><%= h.METODOS_PAGO[p.metodo]?.nombre || p.metodo %> · <span class="cifra"><%= p.moneda === 'USD' ? h.formatUsd(p.monto) : h.formatBs(p.monto) %></span></p>
+                                <p class="apoyo text-sm cifra"><%= h.formatFecha(p.fecha_pago) %><%= p.referencia ? ' · Ref. ' + p.referencia : '' %></p>
+                                <% if (p.motivo_rechazo) { %><p class="mt-1 text-sm font-semibold text-coral-tinta">Motivo: <%= p.motivo_rechazo %></p><% } %>
+                            </div>
+                            <span class="estado estado-<%= p.estado %>"><%= p.estado.replace('_', ' ') %></span>
+                        </li>
+                    <% } %>
+                </ul>
+            </section>
+        <% } %>
+    </div>
+
+    <div class="space-y-5 lg:sticky lg:top-24 lg:self-start">
+        <section class="lobulo p-4 sm:p-5" aria-labelledby="t-detalle">
+            <h2 id="t-detalle" class="seccion-titulo">Productos</h2>
+            <ul class="mt-3 divide-y divide-linea">
+                <% for (const d of detalles) { %>
+                    <li class="flex justify-between gap-3 py-2 text-sm">
+                        <span><span class="font-bold cifra"><%= d.cantidad %> ×</span> <%= d.producto.nombre %></span>
+                        <span class="whitespace-nowrap font-bold cifra"><%= h.formatUsd(d.subtotal) %></span>
+                    </li>
+                <% } %>
+            </ul>
+            <p class="apoyo mt-3 text-sm"><%= pedido.entrega === 'envio' ? 'Envío a coordinar' : 'Retiro en la tienda' %><%= pedido.observaciones ? ' · ' + pedido.observaciones : '' %></p>
+        </section>
+        <%- include('../partials/resumen', { r: pedido }) %>
+    </div>
+</div>
+
+<%- include('../partials/layout-bottom') %>

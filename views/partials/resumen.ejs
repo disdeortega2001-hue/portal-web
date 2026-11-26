@@ -1,0 +1,20 @@
+<%
+const tipo = r.tipo_impuesto || 'IVA';
+const porcentaje = String(Number(r.porcentaje_impuesto || 0)).replace('.', ',');
+%>
+<div class="lobulo-tierra panel-tapa p-5 pt-7 sm:p-6 sm:pt-8">
+    <dl class="space-y-2 text-white/85 cifra">
+        <div class="flex justify-between gap-4"><dt>Subtotal</dt><dd><%= h.formatUsd(r.subtotal) %></dd></div>
+        <% if (Number(r.monto_exento || 0) > 0 && tipo === 'IVA') { %>
+            <div class="flex justify-between gap-4 text-sm"><dt>Exento de IVA <span class="text-xs text-white/60">implementos Tatu</span></dt><dd><%= h.formatUsd(r.monto_exento) %></dd></div>
+        <% } %>
+        <div class="flex justify-between gap-4"><dt><%= tipo %> (<%= porcentaje %>%) <span class="text-xs text-white/60"><%= tipo === 'IGTF' ? 'pago en dólares' : 'pago en bolívares' %></span></dt><dd><%= h.formatUsd(r.impuesto) %></dd></div>
+    </dl>
+    <div class="mt-4 border-t border-white/25 pt-4">
+        <div class="flex items-baseline justify-between gap-4">
+            <span class="text-lg font-bold">Total</span>
+            <span class="titular text-[2rem] cifra"><%= h.formatUsd(r.total) %></span>
+        </div>
+        <p class="mt-1 text-right text-sm text-white/75 cifra"><%= h.formatBs(r.total_bs) %> · tasa BCV <%= h.formatNumVe(r.tasa_cambio, 2) %></p>
+    </div>
+</div>

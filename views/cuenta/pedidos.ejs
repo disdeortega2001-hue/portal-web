@@ -1,0 +1,57 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Mis pedidos</h1>
+  <p class="mt-2 text-white/80">Revisa el estado de tus compras, reporta pagos y descarga tus comprobantes.</p>
+`;
+%>
+<%- include('../partials/layout-top', { titulo: 'Mis pedidos', cabeceraHtml }) %>
+
+<% if (pendienteVerificacion) { %>
+    <div class="aviso aviso-info mb-6" role="status">
+        <%- h.iconSvg('usuario-check') %>
+        <div><strong>Verificación pendiente.</strong> Tu cuenta espera confirmación del personal para mostrar pedidos anteriores de esa cédula/RIF.</div>
+    </div>
+<% } %>
+
+<% if (deudaCredito > 0 || cliente?.credito_habilitado) { %>
+    <div class="lobulo panel-tapa mb-6 flex flex-wrap items-center justify-between gap-4 p-5 pt-7">
+        <div>
+            <p class="text-xs font-extrabold uppercase tracking-wider text-tierra">Crédito en Rialto 7</p>
+            <p class="titular text-2xl cifra">Saldo pendiente: <%= h.formatUsd(deudaCredito) %></p>
+        </div>
+        <a href="/mi-cuenta/estado-de-cuenta" class="btn btn-linea btn-mini"><%- h.iconSvg('pdf', 'size-4') %> Estado de cuenta</a>
+    </div>
+<% } %>
+
+<% if (pedidos.length === 0) { %>
+    <div class="lobulo panel-tapa p-8">
+        <h2 class="titular text-3xl">Todavía no has hecho pedidos</h2>
+        <p class="mt-2 text-tinta-suave">Explora el catálogo y realiza tu compra en minutos.</p>
+        <a href="/catalogo" class="btn btn-tierra mt-5">Ir al catálogo</a>
+    </div>
+<% } else { %>
+    <ul class="space-y-4">
+        <% for (const ped of pedidos) { %>
+            <li class="lobulo flex flex-wrap items-center justify-between gap-4 p-5">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="/mi-cuenta/pedidos/<%= ped.id %>" class="font-rotulo text-xl font-extrabold text-rialto hover:underline cifra"><%= ped.codigo %></a>
+                        <span class="estado estado-<%= ped.estado %>"><%= ped.estado.charAt(0).toUpperCase() + ped.estado.slice(1) %></span>
+                        <span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span>
+                        <% if (ped.entregado_en) { %><span class="estado estado-entregado"><%= ped.entrega === 'envio' ? 'Entregado' : 'Retirado' %></span><% } %>
+                    </div>
+                    <p class="apoyo mt-1 text-sm cifra"><%= h.formatFechaHora(ped.fecha) %> · <%= ped.entrega === 'envio' ? 'Envío a coordinar' : 'Retiro en tienda' %></p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="text-right cifra">
+                        <div class="font-rotulo text-xl font-extrabold text-tierra-oscura"><%= h.formatUsd(ped.total) %></div>
+                        <div class="text-xs text-tinta-suave"><%= h.formatBs(ped.total_bs) %></div>
+                    </div>
+                    <a href="/mi-cuenta/pedidos/<%= ped.id %>" class="btn btn-tierra btn-mini">Ver detalle</a>
+                </div>
+            </li>
+        <% } %>
+    </ul>
+<% } %>
+
+<%- include('../partials/layout-bottom') %>

@@ -1,0 +1,96 @@
+<%- include('../../partials/layout-top', { titulo: 'Nueva venta' }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/pedidos',
+    volverTexto: 'Pedidos',
+    titulo: 'Nueva venta de mostrador',
+    subtituloHtml: 'Selecciona el cliente, agrega los productos y registra el pedido.'
+}) %>
+
+<form method="POST" action="/gestion/pedidos" class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]"
+      x-data="{
+        lineas: [{ id_producto: '<%= productos[0]?.id || '' %>', cantidad: 1 }],
+        moneda: 'USD',
+        aCredito: false,
+        productos: <%= JSON.stringify(productos.map(p => ({ id: p.id, codigo: p.codigo_fabrica, nombre: p.nombre, precio: p.precio, stock: p.stock, exento: p.exento_iva }))).replace(/"/g, '&quot;') %>,
+        tasa: <%= db.tasaCambio() %>,
+        ivaPct: <%= db.porcentajeIva() %>,
+        igtfPct: <%= db.porcentajeIgtf() %>,
+        prod(id) { return this.productos.find(p => String(p.id) === String(id)); },
+        subtotal() {
+          return this.lineas.reduce((s, l) => { const p = this.prod(l.id_producto); return s + (p ? p.precio * (Number(l.cantidad) || 0) : 0); }, 0);
+        },
+        impuesto() {
+          if (this.moneda === 'USD') return Math.round(this.subtotal() * this.igtfPct) / 100;
+          const gravado = this.lineas.reduce((s, l) => { const p = this.prod(l.id_producto); return s + (p && !p.exento ? p.precio * (Number(l.cantidad) || 0) : 0); }, 0);
+          return Math.round(gravado * this.ivaPct) / 100;
+        },
+        total() { return Math.round((this.subtotal() + this.impuesto()) * 100) / 100; },
+        fmt(v) { return 'USD ' + Number(v || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+      }">
+    <div class="space-y-6">
+        <div class="lobulo space-y-4 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="id_cliente" class="etiqueta !mb-0">Cliente *</label>
+                <a href="/gestion/clientes/nuevo" class="enlace text-sm">+ Registrar cliente nuevo</a>
+            </div>
+            <select id="id_cliente" name="id_cliente" class="campo" required>
+                <% for (const c of clientes) { %>
+                    <option value="<%= c.id %>"><%= c.identificacion %> · <%= c.nombre %><%= c.credito_habilitado ? ' (Crédito habilitado)' : '' %></option>
+                <% } %>
+            </select>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="etiqueta">Moneda de pago</label>
+                    <select name="moneda_pago" x-model="moneda" class="campo">
+                        <option value="USD">Dólares (IGTF <%= db.porcentajeIgtf() %>%)</option>
+                        <option value="VES">Bolívares (IVA <%= db.porcentajeIva() %>%)</option>
+                    </select>
+                </div>
+                <label class="flex items-center gap-3 pt-6 font-semibold">
+                    <input type="checkbox" name="a_credito" value="1" x-model="aCredito"> Registrar a crédito (requiere crédito habilitado)
+                </label>
+            </div>
+        </div>
+
+        <div class="lobulo space-y-4 p-5">
+            <div class="flex items-center justify-between">
+                <h2 class="seccion-titulo">Productos</h2>
+                <button type="button" class="btn btn-linea btn-mini" @click="lineas.push({ id_producto: '<%= productos[0]?.id || '' %>', cantidad: 1 })"><%- h.iconSvg('mas', 'size-4') %> Agregar línea</button>
+            </div>
+            <template x-for="(l, idx) in lineas" :key="idx">
+                <div class="grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-end gap-3 border-b border-linea pb-3">
+                    <div>
+                        <label class="etiqueta">Repuesto</label>
+                        <select :name="'items[' + idx + '][id_producto]'" x-model="l.id_producto" class="campo" required>
+                            <template x-for="p in productos" :key="p.id">
+                                <option :value="p.id" x-text="p.codigo + ' · ' + p.nombre + ' ($' + p.precio + ', stock ' + p.stock + ')'"></option>
+                            </template>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="etiqueta">Cant.</label>
+                        <input type="number" :name="'items[' + idx + '][cantidad]'" x-model.number="l.cantidad" min="1" max="999999" maxlength="6" class="campo cifra" data-solo-numeros required>
+                    </div>
+                    <button type="button" class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta" @click="if (lineas.length > 1) lineas.splice(idx, 1)">Quitar</button>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <div class="space-y-4 lg:sticky lg:top-6 lg:self-start">
+        <div class="lobulo-tierra panel-tapa p-6 pt-8">
+            <dl class="space-y-2 text-white/85 cifra">
+                <div class="flex justify-between"><dt>Subtotal</dt><dd x-text="fmt(subtotal())"></dd></div>
+                <div class="flex justify-between"><dt x-text="moneda === 'USD' ? 'IGTF (' + igtfPct + '%)' : 'IVA (' + ivaPct + '%)'"></dt><dd x-text="fmt(impuesto())"></dd></div>
+            </dl>
+            <div class="mt-4 border-t border-white/25 pt-4">
+                <div class="flex justify-between items-baseline"><span class="font-bold">Total</span><span class="titular text-2xl cifra" x-text="fmt(total())"></span></div>
+                <p class="mt-1 text-right text-sm text-white/75 cifra" x-text="'Bs. ' + (total() * tasa).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></p>
+            </div>
+        </div>
+        <button class="btn btn-sol btn-grande w-full">Crear pedido <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+    </div>
+</form>
+
+<%- include('../../partials/layout-bottom') %>

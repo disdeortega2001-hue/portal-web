@@ -1,0 +1,49 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Mis cotizaciones</h1>
+  <p class="mt-2 text-white/80">Consulta tus cotizaciones enviadas o vuelve a cargar sus productos en tu cotización actual.</p>
+`;
+%>
+<%- include('../partials/layout-top', { titulo: 'Mis cotizaciones', cabeceraHtml }) %>
+
+<% if (pendienteVerificacion) { %>
+    <div class="aviso aviso-info mb-6" role="status">
+        <%- h.iconSvg('usuario-check') %>
+        <div><strong>Verificación pendiente.</strong> Tu cuenta está vinculada a una cédula o RIF existente y espera confirmación del personal para mostrar tu historial anterior.</div>
+    </div>
+<% } %>
+
+<% if (cotizaciones.length === 0) { %>
+    <div class="lobulo panel-tapa p-8">
+        <h2 class="titular text-3xl">No tienes cotizaciones aún</h2>
+        <p class="mt-2 text-tinta-suave">Cuando agregues repuestos y envíes una cotización, aparecerá aquí.</p>
+        <a href="/catalogo" class="btn btn-tierra mt-5">Ir al catálogo</a>
+    </div>
+<% } else { %>
+    <ul class="space-y-4">
+        <% for (const cot of cotizaciones) { %>
+            <% const dets = db.detallesDeCotizacion(cot.id); %>
+            <li class="lobulo flex flex-wrap items-center justify-between gap-4 p-5">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="/cotizaciones/<%= cot.id %>" class="font-rotulo text-xl font-extrabold text-rialto hover:underline cifra"><%= cot.codigo %></a>
+                        <span class="estado estado-<%= cot.estado %>"><%= cot.estado.charAt(0).toUpperCase() + cot.estado.slice(1) %></span>
+                    </div>
+                    <p class="apoyo mt-1 text-sm cifra"><%= h.formatFechaHora(cot.fecha) %> · <%= dets.length %> <%= dets.length === 1 ? 'producto' : 'productos' %></p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="text-right cifra">
+                        <div class="font-rotulo text-xl font-extrabold text-tierra-oscura"><%= h.formatUsd(cot.total) %></div>
+                        <div class="text-xs text-tinta-suave"><%= h.formatBs(cot.total_bs) %></div>
+                    </div>
+                    <a href="/cotizaciones/<%= cot.id %>" class="btn btn-linea btn-mini">Ver</a>
+                    <form method="POST" action="/mi-cuenta/cotizaciones/<%= cot.id %>/repetir">
+                        <button class="btn btn-sol btn-mini">Repetir</button>
+                    </form>
+                </div>
+            </li>
+        <% } %>
+    </ul>
+<% } %>
+
+<%- include('../partials/layout-bottom') %>

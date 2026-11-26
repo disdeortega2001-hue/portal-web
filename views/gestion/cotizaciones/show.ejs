@@ -1,0 +1,57 @@
+<%- include('../../partials/layout-top', { titulo: cotizacion.codigo }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/cotizaciones',
+    volverTexto: 'Cotizaciones',
+    titulo: cotizacion.codigo,
+    subtituloHtml: `<span class="estado estado-${cotizacion.estado}">${cotizacion.estado}</span> · <span class="cifra">${h.formatFechaHora(cotizacion.fecha)}</span>`,
+    accionesHtml: `<a href="/cotizaciones/${cotizacion.id}/pdf" target="_blank" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>`
+}) %>
+
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div class="space-y-6">
+        <div class="lobulo p-5">
+            <h2 class="seccion-titulo">Cliente</h2>
+            <p class="mt-2 font-bold"><%= cliente.nombre %> · <span class="cifra"><%= cliente.identificacion %></span></p>
+            <p class="apoyo text-sm cifra"><%= cliente.telefono %><%= cliente.correo ? ' · ' + cliente.correo : '' %></p>
+            <p class="apoyo text-sm"><%= cliente.direccion %></p>
+            <% const waCli = h.whatsappClienteUrl(cliente.telefono, `Hola ${cliente.nombre}, te contactamos de Inversiones Rialto 7 por tu cotización ${cotizacion.codigo}.`); %>
+            <% if (waCli) { %>
+                <a href="<%= waCli %>" target="_blank" rel="noopener" class="btn btn-linea btn-mini mt-3"><%- h.iconSvg('whatsapp', 'size-4') %> Escribir al cliente</a>
+            <% } %>
+            <% if (cotizacion.observaciones) { %><p class="mt-3 rounded-[6px] bg-agua p-3 text-sm"><strong>Observaciones:</strong> <%= cotizacion.observaciones %></p><% } %>
+        </div>
+
+        <div class="lobulo overflow-hidden">
+            <table class="tabla">
+                <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Cant.</th><th class="text-right">P. Unit.</th><th class="text-right">Subtotal</th></tr></thead>
+                <tbody>
+                    <% for (const d of detalles) { %>
+                        <tr>
+                            <td class="codigo"><%= d.producto.codigo_fabrica %></td>
+                            <td><%= d.producto.nombre %></td>
+                            <td class="text-right cifra"><%= d.cantidad %></td>
+                            <td class="text-right cifra"><%= h.formatUsd(d.precio_unitario) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(d.subtotal) %></td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <% if (cotizacion.estado === 'pendiente') { %>
+            <div class="lobulo flex flex-wrap items-start justify-between gap-4 p-5">
+                <form method="POST" action="/gestion/cotizaciones/<%= cotizacion.id %>/convertir" data-confirmar="¿Convertir esta cotización en un pedido pendiente?">
+                    <button class="btn btn-sol btn-grande">Convertir en pedido <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+                </form>
+                <form method="POST" action="/gestion/cotizaciones/<%= cotizacion.id %>/rechazar" class="flex flex-wrap gap-2" data-confirmar="¿Marcar esta cotización como rechazada?">
+                    <input type="text" name="motivo" class="campo max-w-xs" placeholder="Motivo (opcional)">
+                    <button class="btn btn-linea !border-coral-tinta !text-coral-tinta">Rechazar</button>
+                </form>
+            </div>
+        <% } %>
+    </div>
+
+    <div class="lg:sticky lg:top-6 lg:self-start"><%- include('../../partials/resumen', { r: cotizacion }) %></div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

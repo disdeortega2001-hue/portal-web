@@ -1,0 +1,249 @@
+<%
+const currentPath = typeof reqPath !== 'undefined' ? reqPath : '/';
+const u = typeof usuario !== 'undefined' ? usuario : null;
+const personal = db.esPersonal(u);
+const puedeAdmin = db.puedeAdministrar(u);
+const esDir = db.esDirectivo(u);
+const itemsCar = typeof itemsCarrito !== 'undefined' ? itemsCarrito : 0;
+const fullWidth = typeof anchoCompleto !== 'undefined' && anchoCompleto;
+const hasCabecera = typeof cabeceraHtml !== 'undefined' && Boolean(cabeceraHtml);
+
+const whatsappBarra = (!personal && (currentPath === '/' || currentPath.startsWith('/catalogo') || currentPath.startsWith('/productos') || currentPath.startsWith('/carrito') || currentPath.startsWith('/cotizaciones') || currentPath === '/nosotros' || currentPath === '/contacto' || currentPath === '/privacidad' || currentPath === '/terminos'))
+  ? h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, quiero consultar un repuesto.')
+  : null;
+
+let fotoContenido = 'campo-3.webp';
+if (currentPath.startsWith('/catalogo') || currentPath.startsWith('/productos')) fotoContenido = 'campo-4.webp';
+else if (currentPath === '/nosotros' || currentPath === '/contacto') fotoContenido = 'campo-2.webp';
+else if (currentPath.startsWith('/carrito') || currentPath.startsWith('/comprar') || currentPath.startsWith('/cotizaciones') || currentPath.startsWith('/pedido')) fotoContenido = 'campo-1.webp';
+
+let fotoCabecera = ['campo-1.webp', 'campo-1-movil.webp'];
+if (currentPath.startsWith('/catalogo') || currentPath.startsWith('/productos')) fotoCabecera = ['campo-2.webp', 'campo-2-movil.webp'];
+else if (currentPath === '/nosotros' || currentPath === '/contacto') fotoCabecera = ['sede-fachada.jpg', 'sede-fachada-movil.jpg'];
+else if (currentPath.startsWith('/carrito') || currentPath.startsWith('/comprar') || currentPath.startsWith('/cotizaciones') || currentPath.startsWith('/pedido')) fotoCabecera = ['campo-3.webp', 'campo-3-movil.webp'];
+else if (currentPath.startsWith('/mi-cuenta')) fotoCabecera = ['campo-4.webp', 'campo-4-movil.webp'];
+
+const menuPersonal = [
+  ['/gestion/tablero', 'grafico', 'Tablero', false],
+  ['/gestion/cotizaciones', 'cotizacion', 'Cotizaciones', false],
+  ['/gestion/pedidos', 'camion', 'Pedidos', false],
+  ['/gestion/clientes', 'usuarios', 'Clientes', false],
+  ['/gestion/inventario', 'caja', 'Inventario', false],
+  ['/gestion/verificaciones', 'usuario-check', 'Verificar cuentas', false],
+  ['/gestion/pagos', 'moneda', 'Pagos', true],
+  ['/gestion/creditos', 'tabla', 'Créditos', true],
+  ['/gestion/reportes', 'reporte', 'Reportes', true],
+];
+
+const menuAdmin = [
+  ['/admin/productos', 'etiqueta', 'Productos', false],
+  ['/admin/categorias', 'rejilla', 'Categorías', false],
+  ['/admin/tasa', 'moneda', 'Tasa del día', false],
+  ['/admin/configuracion', 'ajustes', 'Configuración del portal', true],
+  ['/admin/usuarios', 'usuarios', 'Usuarios', true],
+  ['/admin/registro-de-cambios', 'reporte', 'Registro de cambios', true],
+  ['/admin/respaldos', 'escudo', 'Respaldos', true],
+];
+
+const pendientesMenu = personal ? {
+  '/gestion/cotizaciones': db.cotizaciones.filter(c => c.estado === 'pendiente').length,
+  '/gestion/pedidos': db.pedidos.filter(p => !p.deletedAt && (p.estado === 'pendiente' || (p.devolucion_solicitada_en && p.estado !== 'anulado'))).length,
+  '/gestion/verificaciones': db.clientes.filter(c => c.id_usuario_solicitante !== null).length,
+  '/gestion/pagos': puedeAdmin ? db.pagos.filter(p => p.estado === 'por_verificar').length : 0,
+  '/gestion/creditos': 0,
+} : {};
+
+const logoRuta = h.logoPath(false);
+const enlacesPublicos = [
+  ['/', 'Inicio', currentPath === '/'],
+  ['/catalogo', 'Catálogo', currentPath.startsWith('/catalogo') || currentPath.startsWith('/productos')],
+  ['/nosotros', 'Nuestra historia', currentPath === '/nosotros'],
+  ['/contacto', 'Contacto', currentPath === '/contacto'],
+];
+%>
+<!doctype html>
+<html lang="es-VE">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" content="ok">
+    <meta name="theme-color" content="#0b4a3b">
+    <meta name="description" content="<%= typeof descripcion !== 'undefined' ? descripcion : 'Portal de ventas de repuestos y maquinaria agrícola de Inversiones Rialto 7 C.A.' %>">
+    <script>document.documentElement.classList.add('js')</script>
+    <title><%= typeof titulo !== 'undefined' ? titulo : 'Catálogo' %> · Inversiones Rialto 7</title>
+    <link rel="icon" type="image/png" href="/img/favicon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="stylesheet" href="/build/app.css">
+    <script type="module" src="/build/app.js"></script>
+</head>
+<body data-url-cotizacion="/carrito" class="flex min-h-dvh flex-col <%= personal ? 'lg:pl-64' : '' %>">
+<a href="#contenido" class="btn btn-sol sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70]">Saltar al contenido</a>
+
+<% if (personal) { %>
+    <div x-data="{ abierto: false }" @keydown.escape.window="abierto = false">
+        <header class="sobre-azul sticky top-0 z-40 flex h-16 items-center gap-3 bg-rialto px-4 text-white lg:hidden">
+            <button type="button" class="grid size-11 place-items-center hover:bg-white/10" @click="abierto = true" aria-label="Abrir menú" aria-controls="riel" :aria-expanded="abierto">
+                <%- h.iconSvg('menu', 'size-6 shrink-0') %>
+            </button>
+            <span class="grid size-11 shrink-0 place-items-center rounded-[8px] bg-white">
+                <% if (logoRuta) { %><img src="<%= logoRuta %>" alt="Inversiones Rialto 7 C.A." class="size-9 shrink-0 object-contain"><% } %>
+            </span>
+            <span class="text-lg font-black uppercase">Rialto 7 · Gestión</span>
+        </header>
+
+        <div x-show="abierto" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-tinta/50 lg:hidden" @click="abierto = false"></div>
+
+        <nav id="riel" aria-label="Menú del personal"
+             class="sobre-azul panel-movil fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col bg-rialto text-white transition-transform duration-300 ease-[var(--ease-salida)] lg:translate-x-0"
+             :class="abierto && 'translate-x-0'" :data-abierto="abierto">
+            <span class="pointer-events-none absolute inset-y-0 right-0 w-1 bg-sol" aria-hidden="true"></span>
+            <div class="relative flex items-center gap-3 px-5 pb-4 pt-5">
+                <span class="grid size-14 shrink-0 place-items-center rounded-[8px] bg-white">
+                    <% if (logoRuta) { %><img src="<%= logoRuta %>" alt="Inversiones Rialto 7 C.A." class="size-12 shrink-0 object-contain"><% } %>
+                </span>
+                <div class="leading-tight"><div class="text-2xl font-black uppercase">Rialto 7</div><div class="text-sm font-semibold text-white/75">Gestión de ventas</div></div>
+                <button type="button" class="ml-auto mr-3 grid size-10 place-items-center hover:bg-white/10 lg:hidden" @click="abierto = false" aria-label="Cerrar menú"><%- h.iconSvg('x') %></button>
+            </div>
+            <div class="relative flex-1 overflow-y-auto pb-4 pl-3 pr-6">
+                <ul class="space-y-0.5">
+                    <% for (const [ruta, icono, texto, soloAdmin] of menuPersonal) { %>
+                        <% if (soloAdmin && !puedeAdmin) continue; %>
+                        <% const activo = currentPath === ruta || currentPath.startsWith(ruta + '/'); %>
+                        <li><a href="<%= ruta %>" <%- activo ? 'aria-current="page"' : '' %>
+                               class="flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
+                            <%- h.iconSvg(icono) %> <%= texto %>
+                            <% if (pendientesMenu[ruta] > 0) { %><span class="ruedo ml-auto size-7 !border-2 text-sm"><%= pendientesMenu[ruta] %></span><% } %>
+                        </a></li>
+                    <% } %>
+                </ul>
+                <% if (puedeAdmin) { %>
+                    <p class="mb-1.5 mt-6 px-3.5 text-xs font-extrabold uppercase tracking-[0.14em] text-white/70">Administración</p>
+                    <ul class="space-y-0.5">
+                        <% for (const [ruta, icono, texto, soloDir] of menuAdmin) { %>
+                            <% if (soloDir && !esDir) continue; %>
+                            <% const activo = currentPath === ruta || currentPath.startsWith(ruta + '/'); %>
+                            <li><a href="<%= ruta %>" <%- activo ? 'aria-current="page"' : '' %>
+                                   class="flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
+                                <%- h.iconSvg(icono) %> <%= texto %></a></li>
+                        <% } %>
+                    </ul>
+                <% } %>
+                <a href="/" class="mt-6 flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold text-white/90 hover:bg-white/10"><%- h.iconSvg('rejilla') %> Ver portal público</a>
+            </div>
+            <form method="POST" action="/salir" class="relative border-t border-white/15 py-4 pl-4 pr-7" data-sin-bloqueo>
+                <div class="mb-2 px-1 text-sm text-white/80"><span class="block truncate"><%= u.nombre %></span><span class="text-xs font-extrabold uppercase tracking-[0.08em] text-white/70"><%= db.nombreRol(u.rol) %></span></div>
+                <button class="btn btn-linea-clara btn-mini w-full" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
+            </form>
+        </nav>
+    </div>
+<% } else { %>
+    <header x-data="{ menu: false, bajo: false }" @keydown.escape.window="menu = false" @scroll.window.throttle.100ms="bajo = window.scrollY > 8"
+            class="barra-vidrio sticky top-0 z-40 text-noche transition-shadow duration-300" :class="bajo && 'shadow-[0_10px_30px_-18px_rgb(3_28_70/0.55)]'">
+        <div class="mx-auto flex h-16 max-w-[1320px] items-center gap-3 px-4 sm:px-6 lg:h-[4.5rem] lg:gap-6 2xl:gap-8 lg:px-8">
+            <a href="/" class="flex shrink-0 items-center gap-3 self-stretch no-underline" aria-label="Inversiones Rialto 7, ir al inicio">
+                <span class="grid h-[4.75rem] w-16 place-items-center self-start rounded-b-[10px] bg-white shadow-[0_10px_20px_-10px_rgb(3_28_70/0.55)] ring-1 ring-linea/70 lg:h-[5.5rem] lg:w-[4.75rem]">
+                    <% if (logoRuta) { %><img src="<%= logoRuta %>" alt="Inversiones Rialto 7 C.A." class="size-12 lg:size-[3.75rem] shrink-0 object-contain"><% } %>
+                </span>
+                <span class="leading-none">
+                    <span class="block whitespace-nowrap text-[1.375rem] font-black leading-none lg:text-2xl">Rialto 7</span>
+                    <span class="mt-1 hidden whitespace-nowrap text-[0.8125rem] font-medium text-tinta-suave xl:block">Repuestos y maquinaria agrícola</span>
+                </span>
+            </a>
+            <nav class="hidden items-stretch self-stretch lg:flex" aria-label="Principal">
+                <% for (const [href, texto, isAct] of enlacesPublicos) { %>
+                    <a href="<%= href %>" <%- isAct ? 'aria-current="page"' : '' %>
+                       class="flex items-center whitespace-nowrap border-b-4 border-transparent px-2.5 pt-1 text-base font-semibold text-tinta/80 transition-colors hover:text-rialto aria-[current]:border-rialto-vivo aria-[current]:font-bold aria-[current]:text-rialto xl:px-4"><%= texto %></a>
+                <% } %>
+            </nav>
+            <div class="ml-auto flex items-center gap-2">
+                <% if (whatsappBarra) { %>
+                    <a href="<%= whatsappBarra %>" class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 px-2 font-semibold text-noche no-underline transition-colors hover:text-tierra" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp" title="Escríbenos por WhatsApp">
+                        <%- h.iconSvg('whatsapp') %><span class="hidden <%= u ? '2xl:inline' : 'xl:inline' %>">WhatsApp</span>
+                    </a>
+                <% } %>
+                <% if (u) { %>
+                    <div x-data="{ m: false }" class="relative hidden sm:block" @click.outside="m = false">
+                        <button type="button" class="inline-flex min-h-11 items-center gap-1.5 px-2 font-semibold text-noche transition-colors hover:text-tierra" @click="m = !m" :aria-expanded="m" aria-haspopup="true">
+                            <span class="max-w-28 truncate"><%= h.primerNombre(u.nombre) %></span><%- h.iconSvg('abajo', 'size-4 shrink-0') %>
+                        </button>
+                        <div x-show="m" x-cloak x-transition.origin.top.right class="absolute right-0 top-full mt-2 w-56 border border-linea bg-white p-1.5 text-tinta shadow-lg">
+                            <% if (u.rol === 'cliente') { %>
+                                <a href="/mi-cuenta/cotizaciones" class="block px-3 py-2.5 font-semibold hover:bg-agua">Mis cotizaciones</a>
+                                <a href="/mi-cuenta/pedidos" class="block px-3 py-2.5 font-semibold hover:bg-agua">Mis pedidos</a>
+                            <% } else { %>
+                                <a href="/gestion/tablero" class="block px-3 py-2.5 font-semibold hover:bg-agua">Panel de gestión</a>
+                            <% } %>
+                            <form method="POST" action="/salir" data-sin-bloqueo>
+                                <button class="flex w-full items-center gap-2 px-3 py-2.5 text-left font-semibold hover:bg-agua" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
+                            </form>
+                        </div>
+                    </div>
+                <% } else { %>
+                    <a href="/ingresar" class="hidden min-h-11 items-center px-2 font-semibold text-noche no-underline transition-colors hover:text-tierra sm:inline-flex" title="Clientes y personal de Rialto 7">Ingresar</a>
+                <% } %>
+                <a href="/carrito" data-carrito-enlace aria-label="Mi cotización, <%= itemsCar %> <%= itemsCar === 1 ? 'producto' : 'productos' %>"
+                   class="btn btn-sol !min-h-11 !pr-2 sm:!pr-2.5">
+                    <%- h.iconSvg('cotizacion') %> <span class="hidden sm:inline lg:hidden xl:inline">Mi cotización</span>
+                    <span class="ruedo size-8 !border-2 text-sm" data-carrito-contador <%- !itemsCar ? 'hidden' : '' %>><%= itemsCar %></span>
+                </a>
+                <button type="button" class="grid size-11 place-items-center text-noche lg:hidden" @click="menu = !menu" :aria-expanded="menu" aria-controls="menu-movil" aria-label="Menú">
+                    <%- h.iconSvg('menu') %>
+                </button>
+            </div>
+        </div>
+
+        <nav id="menu-movil" x-show="menu" x-cloak x-transition.origin.top class="absolute inset-x-0 top-full border-b border-linea bg-white text-tinta lg:hidden" aria-label="Principal">
+            <ul class="px-4 py-2">
+                <% for (const [href, texto, isAct] of enlacesPublicos) { %>
+                    <li><a href="<%= href %>" <%- isAct ? 'aria-current="page"' : '' %> class="flex min-h-12 items-center border-b border-linea text-base font-extrabold uppercase tracking-[0.04em] aria-[current]:text-tierra"><%= texto %></a></li>
+                <% } %>
+                <% if (u) { %>
+                    <% if (u.rol === 'cliente') { %>
+                        <li><a href="/mi-cuenta/cotizaciones" class="flex min-h-12 items-center border-b border-linea font-semibold">Mis cotizaciones</a></li>
+                        <li><a href="/mi-cuenta/pedidos" class="flex min-h-12 items-center border-b border-linea font-semibold">Mis pedidos</a></li>
+                    <% } else { %>
+                        <li><a href="/gestion/tablero" class="flex min-h-12 items-center border-b border-linea font-semibold text-tierra">Panel de gestión</a></li>
+                    <% } %>
+                    <li><form method="POST" action="/salir" data-sin-bloqueo><button class="flex min-h-12 w-full items-center gap-2 font-semibold"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button></form></li>
+                <% } else { %>
+                    <li><a href="/ingresar" class="flex min-h-12 items-center border-b border-linea font-semibold">Ingresar o crear cuenta</a></li>
+                    <li><a href="/panel" class="flex min-h-12 items-center gap-2 font-semibold text-tierra"><%- h.iconSvg('usuario-check', 'size-4 shrink-0') %> Acceso del personal</a></li>
+                <% } %>
+            </ul>
+        </nav>
+    </header>
+
+    <% if (hasCabecera) { %>
+        <div class="sobre-azul bajo-barra relative isolate overflow-hidden bg-noche text-white">
+            <picture class="absolute inset-0 -z-10" aria-hidden="true">
+                <source media="(max-width: 767px)" srcset="/img/portada/<%= fotoCabecera[1] %>">
+                <img src="/img/portada/<%= fotoCabecera[0] %>" alt="" class="size-full object-cover" fetchpriority="high">
+            </picture>
+            <div class="absolute inset-0 -z-10 bg-gradient-to-r from-noche/90 via-tierra-oscura/65 to-tierra/30" aria-hidden="true"></div>
+            <%- include('./arcos', { className: 'absolute inset-y-0 right-0 h-full w-[42rem] max-w-[70%]' }) %>
+            <div class="relative mx-auto max-w-[1320px] px-4 pb-10 pt-9 sm:px-6 lg:px-8 lg:pb-14 lg:pt-12" data-entrar><%- cabeceraHtml %></div>
+            <div class="franja franja-fina" aria-hidden="true"></div>
+        </div>
+    <% } %>
+<% } %>
+
+<div class="flex-1 overflow-x-clip <%= (!personal && !fullWidth) ? 'fondo-foto fondo-foto-fijo' : '' %>"
+     <%- (!personal && !fullWidth) ? `style="--foto: url('/img/portada/${fotoContenido}')"` : '' %>>
+<main id="contenido" tabindex="-1" class="outline-none <%= (personal || !fullWidth) ? 'mx-auto px-4 sm:px-6 lg:px-8' : '' %> <%= (!personal && !fullWidth) ? 'max-w-[1320px] pt-10 pb-16 lg:pt-12' : '' %> <%= (!personal && fullWidth) ? 'pb-16' : '' %> <%= personal ? 'max-w-[1400px] py-6 lg:py-8' : '' %>">
+    <% if (personal && hasCabecera) { %>
+        <div class="lobulo-tierra panel-tapa mb-8 px-6 pb-7 pt-9 sm:px-8 lg:px-10 lg:pb-9 lg:pt-11"><%- cabeceraHtml %></div>
+    <% } %>
+
+    <div class="space-y-3 empty:hidden <%= (!personal && fullWidth) ? 'mx-auto max-w-[1320px] px-4 has-[>*]:pt-6 sm:px-6 lg:px-8' : '' %>">
+        <% if (typeof flash !== 'undefined' && flash.exito) { %>
+            <div class="aviso aviso-exito" role="status"><%- h.iconSvg('check-circulo', 'mt-0.5 size-5 shrink-0') %><div><%= flash.exito %></div></div>
+        <% } %>
+        <% if (typeof flash !== 'undefined' && flash.error) { %>
+            <div class="aviso aviso-error" role="alert"><%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %><div><%= flash.error %></div></div>
+        <% } %>
+        <% if (typeof errors !== 'undefined' && Object.keys(errors).length > 0 && !(typeof ocultarErroresGlobales !== 'undefined' && ocultarErroresGlobales)) { %>
+            <div class="aviso aviso-error" role="alert"><%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+                <div><strong>Revisa lo siguiente:</strong><ul class="mt-1 list-disc pl-5"><% for (const msg of Object.values(errors)) { %><li><%= msg %></li><% } %></ul></div>
+            </div>
+        <% } %>
+    </div>

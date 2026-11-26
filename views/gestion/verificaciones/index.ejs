@@ -1,0 +1,30 @@
+<%- include('../../partials/layout-top', { titulo: 'Verificar cuentas' }) %>
+<%- include('../../partials/encabezado', {
+    titulo: 'Verificar cuentas',
+    subtituloHtml: 'Clientes nuevos que se registraron con una cédula o RIF que ya tenía historial.'
+}) %>
+
+<% if (solicitudes.length === 0) { %>
+    <div class="lobulo panel-tapa p-8">
+        <h2 class="titular text-2xl">Sin verificaciones pendientes</h2>
+        <p class="mt-2 text-tinta-suave">Cuando un cliente solicite vincular su cuenta a una ficha existente, aparecerá aquí.</p>
+    </div>
+<% } else { %>
+    <ul class="space-y-4">
+        <% for (const cli of solicitudes) { %>
+            <% const sol = db.usuarios.find(u => u.id === cli.id_usuario_solicitante); %>
+            <li class="lobulo flex flex-wrap items-center justify-between gap-4 p-5">
+                <div>
+                    <p class="font-bold"><%= cli.nombre %> · <span class="cifra"><%= cli.identificacion %></span></p>
+                    <p class="apoyo text-sm cifra">Teléfono de ficha: <%= cli.telefono %> · Solicitante: <%= sol?.correo || '—' %></p>
+                </div>
+                <div class="flex gap-2">
+                    <form method="POST" action="/gestion/verificaciones/<%= cli.id %>/aprobar"><button class="btn btn-sol btn-mini">Aprobar vínculo</button></form>
+                    <form method="POST" action="/gestion/verificaciones/<%= cli.id %>/rechazar"><button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Rechazar</button></form>
+                </div>
+            </li>
+        <% } %>
+    </ul>
+<% } %>
+
+<%- include('../../partials/layout-bottom') %>
