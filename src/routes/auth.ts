@@ -2,7 +2,8 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
-import { flashRedirect, parseClienteForm, requireAuth, requireRole } from '../middleware/context.ts';
+import { flashRedirect, parseClienteForm, requireAuth, requireRole, uploadArchivo } from '../middleware/context.ts';
+import { handlePedidoDevolucion, handlePedidoPago } from './public.ts';
 import type { Usuario } from '../types.ts';
 
 export const authRouter = Router();
@@ -278,12 +279,6 @@ authRouter.get('/mi-cuenta/pedidos/:id/comprobante', requireRole('cliente'), (re
   });
 });
 
-authRouter.post('/mi-cuenta/pedidos/:id/pago', requireRole('cliente'), (req, res, next) => {
-  req.url = `/pedido/${req.params.id}/pago`;
-  next();
-});
+authRouter.post('/mi-cuenta/pedidos/:id/pago', requireRole('cliente'), uploadArchivo.single('comprobante'), handlePedidoPago);
 
-authRouter.post('/mi-cuenta/pedidos/:id/devolucion', requireRole('cliente'), (req, res, next) => {
-  req.url = `/pedido/${req.params.id}/devolucion`;
-  next();
-});
+authRouter.post('/mi-cuenta/pedidos/:id/devolucion', requireRole('cliente'), handlePedidoDevolucion);

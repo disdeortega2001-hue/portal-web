@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
 import {
@@ -8,6 +8,7 @@ import {
   parseClienteForm,
   resolveOrCreateCliente,
   uploadArchivo,
+  uploadMemory,
 } from '../middleware/context.ts';
 import { calcularComercial } from '../services/calculadora.ts';
 
@@ -177,8 +178,16 @@ publicRouter.get('/nosotros', (_req, res) => {
   res.render('nosotros', { anios: Math.max(63, new Date().getFullYear() - 1963), marcas });
 });
 publicRouter.get('/contacto', (_req, res) => res.render('contacto'));
-publicRouter.get('/contacto/whatsapp', (_req, res) => {
-  const url = h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, quiero consultar un repuesto.');
+publicRouter.get('/contacto/whatsapp', (req, res) => {
+  const nombre = String(req.query.nombre || '').trim();
+  const codigo = String(req.query.codigo || '').trim();
+  const mensaje = String(req.query.mensaje || '').trim();
+  const partes = [
+    nombre ? `Hola, soy ${nombre}.` : 'Hola,',
+    codigo ? `Consulto por: ${codigo}.` : '',
+    mensaje || (!nombre && !codigo ? 'quiero consultar un repuesto.' : ''),
+  ].filter(Boolean);
+  const url = h.whatsappUrl(db.telefonoWhatsapp(), partes.join(' '));
   res.redirect(url || '/contacto');
 });
 publicRouter.get('/privacidad', (_req, res) =>
@@ -209,7 +218,7 @@ publicRouter.post('/carrito/moneda', (req, res) => {
   res.redirect('/carrito');
 });
 
-publicRouter.post('/carrito/:id', (req, res) => {
+publicRouter.post('/carrito/:id', uploadMemory.none(), (req, res) => {
   const prod = db.productos.find((p) => p.id === Number(req.params.id) && !p.deletedAt && p.activo);
   if (!prod) {
     if (req.xhr || req.headers.accept?.includes('application/json')) {
@@ -220,7 +229,7 @@ publicRouter.post('/carrito/:id', (req, res) => {
     return;
   }
   const disp = db.disponibleDeProducto(prod);
-  const cantRaw = String(req.body.cantidad ?? '1').trim();
+  const cantRaw = String(req.body?.cantidad ?? '1').trim();
   const sumar = /^\d+$/.test(cantRaw) ? Math.max(1, Number(cantRaw)) : 1;
   req.session.cart = req.session.cart || {};
   const actual = req.session.cart[String(prod.id)] || 0;
@@ -530,7 +539,7 @@ publicRouter.get('/pedido/:id/comprobante', (req, res) => {
   });
 });
 
-publicRouter.post('/pedido/:id/pago', uploadArchivo.single('comprobante'), (req, res) => {
+export function handlePedidoPago(req: Request, res: Response): void {
   const id = Number(req.params.id);
   const ped = db.pedidos.find((p) => !p.deletedAt && p.id === id);
   if (!ped || !autorizarPedidoAcceso(req, id)) {
@@ -542,10 +551,10 @@ publicRouter.post('/pedido/:id/pago', uploadArchivo.single('comprobante'), (req,
   const actor = req.usuario || `Cliente: ${cli?.nombre || '#' + ped.id_cliente}`;
   try {
     const pago = db.reportarPago(ped, {
-      metodo: String(req.body.metodo || ''),
-      referencia: String(req.body.referencia || '').trim(),
-      fecha_pago: req.body.fecha_pago ? new Date(String(req.body.fecha_pago)) : new Date(),
-      monto: Number(req.body.monto || 0),
+      metodo: String(req.body?.metodo || ''),
+      referencia: String(req.body?.referencia || '').trim(),
+      fecha_pago: req.body?.fecha_pago ? new Date(String(req.body.fecha_pago)) : new Date(),
+      monto: Number(String(req.body?.monto || 0).replace(',', '.')),
       comprobante: req.file ? `uploads/${req.file.filename}` : null,
     });
     db.registrarCambio(actor, 'Reporte de pago', 'Pago', `${ped.codigo} · Pago #${pago.id} (${pago.moneda} ${pago.monto}) · Ref. ${pago.referencia}`);
@@ -553,9 +562,9 @@ publicRouter.post('/pedido/:id/pago', uploadArchivo.single('comprobante'), (req,
   } catch (err) {
     flashRedirect(req, res, backUrl, { error: (err as Error).message });
   }
-});
+}
 
-publicRouter.post('/pedido/:id/devolucion', (req, res) => {
+export function handlePedidoDevolucion(req: Request, res: Response): void {
   const id = Number(req.params.id);
   const ped = db.pedidos.find((p) => !p.deletedAt && p.id === id);
   if (!ped || !autorizarPedidoAcceso(req, id)) {
@@ -563,7 +572,7 @@ publicRouter.post('/pedido/:id/devolucion', (req, res) => {
     return;
   }
   const backUrl = req.cliente ? `/mi-cuenta/pedidos/${ped.id}` : h.signPath(`/pedido/${ped.id}`);
-  const motivo = String(req.body.motivo || '').trim();
+  const motivo = String(req.body?.motivo || '').trim();
   if (motivo.length < 5) {
     flashRedirect(req, res, backUrl, { error: 'Indica un motivo de al menos 5 caracteres.' });
     return;
@@ -581,4 +590,7 @@ publicRouter.post('/pedido/:id/devolucion', (req, res) => {
     db.registrarCambio(actor, 'Solicitud devolución', 'Pedido', `${ped.codigo}: ${motivo}`);
     flashRedirect(req, res, backUrl, { exito: 'Solicitud registrada. Te contactaremos pronto.' });
   }
-});
+}
+
+publicRouter.post('/pedido/:id/pago', uploadArchivo.single('comprobante'), handlePedidoPago);
+publicRouter.post('/pedido/:id/devolucion', handlePedidoDevolucion);

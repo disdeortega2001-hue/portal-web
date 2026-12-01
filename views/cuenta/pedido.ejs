@@ -105,7 +105,7 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
             <section aria-labelledby="t-reporte">
                 <h2 id="t-reporte" class="titular subrayado text-3xl text-rialto"><%= pedido.a_credito ? 'Reporta un abono' : 'Reporta tu pago' %></h2>
                 <form method="POST" action="<%= urlPago %>" enctype="multipart/form-data" class="needs-validation lobulo mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-6" novalidate
-                      <% if (pedido.a_credito) { %>x-data="{ metodo: '<%= h.escapeHtml(oldVals.metodo || primerMetodoAbono) %>', metodos: <%= JSON.stringify(metodosAbono).replace(/"/g, '&quot;') %>, usd: <%= saldo %>, bs: <%= saldoBs %> }"<% } %>>
+                      <% if (pedido.a_credito) { %>x-data="{ metodo: '<%= h.escapeHtml(oldVals.metodo || primerMetodoAbono) %>', metodos: <%- h.escapeHtml(JSON.stringify(metodosAbono)) %>, usd: <%= saldo %>, bs: <%= saldoBs %> }"<% } %>>
                     <% if (pedido.a_credito) { %>
                         <div class="sm:col-span-2">
                             <label for="metodo" class="etiqueta">¿Con qué pagaste? *</label>

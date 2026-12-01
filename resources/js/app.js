@@ -200,7 +200,7 @@ document.addEventListener('submit', async (e) => {
         const r = await fetch(form.action, {
             method: 'POST',
             headers: { Accept: 'application/json', 'X-CSRF-TOKEN': TOKEN, 'X-Requested-With': 'XMLHttpRequest' },
-            body: new FormData(form),
+            body: new URLSearchParams(new FormData(form)),
         });
         if (r.status === 419) { location.reload(); return; }   // La sesión venció: se recarga con un token nuevo
         const datos = await r.json().catch(() => ({}));

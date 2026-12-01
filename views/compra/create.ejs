@@ -15,7 +15,7 @@ for (const [k, o] of Object.entries(h.OPCIONES_CREDITO)) monedasPorMetodo[k] = o
 <%- include('../partials/layout-top', { titulo: 'Finalizar compra', cabeceraHtml }) %>
 
 <form method="POST" action="/comprar" class="needs-validation grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10" novalidate
-      x-data="{ metodo: '<%= h.escapeHtml(metodoInicial) %>', enLinea: <%= JSON.stringify(enLineaKeys).replace(/"/g, '&quot;') %>, monedas: <%= JSON.stringify(monedasPorMetodo).replace(/"/g, '&quot;') %> }">
+      x-data="{ metodo: '<%= h.escapeHtml(metodoInicial) %>', enLinea: <%- h.escapeHtml(JSON.stringify(enLineaKeys)) %>, monedas: <%- h.escapeHtml(JSON.stringify(monedasPorMetodo)) %> }">
     <div class="space-y-8">
         <% if (errs.carrito) { %><div class="aviso aviso-error" role="alert"><%- h.iconSvg('alerta') %> <%= errs.carrito %></div><% } %>
 

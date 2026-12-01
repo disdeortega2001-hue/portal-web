@@ -31,7 +31,7 @@ const cabeceraHtml = `
     <div>
         <div class="flex flex-wrap items-center gap-3" x-data="{ copiado: false }">
             <p class="font-rotulo text-4xl font-extrabold uppercase leading-none text-tierra cifra sm:text-5xl"><%= producto.codigo_fabrica %></p>
-            <button type="button" class="btn btn-linea btn-mini" @click="navigator.clipboard?.writeText(<%- JSON.stringify(producto.codigo_fabrica) %>).then(() => { copiado = true; setTimeout(() => copiado = false, 2000) })">
+            <button type="button" class="btn btn-linea btn-mini" @click="navigator.clipboard?.writeText(<%- h.escapeHtml(JSON.stringify(producto.codigo_fabrica)) %>).then(() => { copiado = true; setTimeout(() => copiado = false, 2000) })">
                 <span x-show="copiado" x-cloak><%- h.iconSvg('check', 'size-4 shrink-0') %></span>
                 <span x-text="copiado ? 'Copiado' : 'Copiar código'">Copiar código</span>
             </button>

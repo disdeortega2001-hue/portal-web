@@ -11,7 +11,7 @@
         lineas: [{ id_producto: '<%= productos[0]?.id || '' %>', cantidad: 1 }],
         moneda: 'USD',
         aCredito: false,
-        productos: <%= JSON.stringify(productos.map(p => ({ id: p.id, codigo: p.codigo_fabrica, nombre: p.nombre, precio: p.precio, stock: p.stock, exento: p.exento_iva }))).replace(/"/g, '&quot;') %>,
+        productos: <%- h.escapeHtml(JSON.stringify(productos.map(p => ({ id: p.id, codigo: p.codigo_fabrica, nombre: p.nombre, precio: p.precio, stock: p.stock, exento: p.exento_iva })))) %>,
         tasa: <%= db.tasaCambio() %>,
         ivaPct: <%= db.porcentajeIva() %>,
         igtfPct: <%= db.porcentajeIgtf() %>,
