@@ -1,14 +1,50 @@
 <%- include('../../partials/layout-top', { titulo: 'Usuarios' }) %>
 <%- include('../../partials/encabezado', {
-    titulo: 'Usuarios del sistema',
-    subtituloHtml: 'Cuentas del personal y clientes con acceso al portal.'
+    titulo: 'Usuarios y personal',
+    subtituloHtml: 'Cuentas del equipo de trabajo y clientes. Entra al perfil de cada empleado para ver sus datos completos, actividad y códigos de respaldo.'
 }) %>
+
+<% const solicitudes = typeof solicitudesRecuperacion !== 'undefined' ? solicitudesRecuperacion : []; %>
+<% if (solicitudes.length > 0) { %>
+    <div class="aviso aviso-info mb-6" role="status">
+        <%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+        <div class="w-full">
+            <p class="font-bold">Solicitudes recientes de recuperación de contraseña</p>
+            <p class="mt-0.5 text-sm">Si un miembro del personal olvidó su clave, entra en su perfil o usa <strong>Restablecer clave</strong> para asignarle una contraseña temporal.</p>
+            <ul class="mt-2 space-y-1 text-sm">
+                <% for (const sol of solicitudes) { %>
+                    <li><span class="font-semibold"><%= h.formatFechaHora(sol.fecha) %></span> · <%= sol.detalle %></li>
+                <% } %>
+            </ul>
+        </div>
+    </div>
+<% } %>
 
 <div class="grid gap-6 lg:grid-cols-3">
     <form method="POST" action="/admin/usuarios" class="lobulo p-5 space-y-4 self-start">
         <h2 class="seccion-titulo">Nuevo usuario</h2>
-        <div><label class="etiqueta">Nombre *</label><input type="text" name="nombre" class="campo" required></div>
+        <div><label class="etiqueta">Nombre completo *</label><input type="text" name="nombre" class="campo" required></div>
         <div><label class="etiqueta">Correo *</label><input type="email" name="correo" class="campo" required></div>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="etiqueta">Cédula</label>
+                <input type="text" name="cedula" class="campo" placeholder="Ej. V-20123456">
+            </div>
+            <div>
+                <label class="etiqueta">Teléfono</label>
+                <input type="text" name="telefono" class="campo" data-telefono placeholder="0414-1234567">
+            </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="etiqueta">Cargo</label>
+                <input type="text" name="cargo" class="campo" placeholder="Ej. Asesor de Ventas">
+            </div>
+            <div>
+                <label class="etiqueta">Departamento</label>
+                <input type="text" name="departamento" class="campo" placeholder="Ej. Ventas">
+            </div>
+        </div>
         <div>
             <label class="etiqueta">Rol *</label>
             <select name="rol" class="campo" required>
@@ -18,32 +54,72 @@
                 <option value="cliente">Cliente</option>
             </select>
         </div>
-        <div><label class="etiqueta">Contraseña *</label><input type="password" name="contrasena" class="campo" required minlength="8"></div>
+        <div><label class="etiqueta">Contraseña *</label><input type="password" name="contrasena" class="campo" required minlength="8" autocomplete="new-password"></div>
         <button class="btn btn-sol w-full">Crear usuario</button>
     </form>
 
     <div class="lobulo overflow-hidden lg:col-span-2">
         <table class="tabla">
-            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
+            <thead><tr><th>Empleado / Usuario</th><th>Correo y contacto</th><th>Rol y estado</th><th>Perfil y seguridad</th></tr></thead>
             <tbody>
                 <% for (const usr of usuarios) { %>
                     <tr>
-                        <td class="font-bold"><%= usr.nombre %></td>
-                        <td class="text-sm"><%= usr.correo %></td>
-                        <td><%= db.nombreRol(usr.rol) %></td>
-                        <td><span class="estado estado-<%= usr.estado === 'activo' ? 'disponible' : 'anulado' %>"><%= usr.estado %></span></td>
+                        <td>
+                            <a href="/admin/usuarios/<%= usr.id %>" class="font-bold text-rialto hover:underline"><%= usr.nombre %></a>
+                            <% if (usr.estado === 'inactivo') { %>
+                                <span class="estado estado-anulado ml-1">Inactivo</span>
+                            <% } %>
+                            <% if (usr.cargo || usr.cedula) { %>
+                                <p class="mt-0.5 text-xs text-tinta-suave">
+                                    <%= usr.cargo || '' %><%= usr.cargo && usr.cedula ? ' · ' : '' %><%= usr.cedula || '' %>
+                                </p>
+                            <% } %>
+                        </td>
+                        <td class="text-sm">
+                            <p><%= usr.correo %></p>
+                            <% if (usr.telefono) { %><p class="text-xs text-tinta-suave"><%= usr.telefono %></p><% } %>
+                        </td>
                         <td>
                             <% if (usuario && usr.id === usuario.id) { %>
-                                <span class="text-xs font-semibold text-tinta-suave">Tu cuenta actual</span>
+                                <span class="text-xs font-semibold text-tinta-suave"><%= db.nombreRol(usr.rol) %> · Tu cuenta actual</span>
                             <% } else { %>
-                                <form method="POST" action="/admin/usuarios/<%= usr.id %>?_method=PUT" class="flex gap-1.5">
-                                    <select name="estado" class="campo !py-1 !text-xs">
+                                <form method="POST" action="/admin/usuarios/<%= usr.id %>?_method=PUT" class="flex flex-wrap items-center gap-1.5">
+                                    <select name="rol" class="campo !w-auto !py-1 !text-xs" aria-label="Rol de <%= usr.nombre %>">
+                                        <option value="vendedor" <%= usr.rol === 'vendedor' ? 'selected' : '' %>>Vendedor</option>
+                                        <option value="administrativo" <%= usr.rol === 'administrativo' ? 'selected' : '' %>>Administrativo</option>
+                                        <option value="directivo" <%= usr.rol === 'directivo' ? 'selected' : '' %>>Directivo</option>
+                                        <option value="cliente" <%= usr.rol === 'cliente' ? 'selected' : '' %>>Cliente</option>
+                                    </select>
+                                    <select name="estado" class="campo !w-auto !py-1 !text-xs" aria-label="Estado de <%= usr.nombre %>">
                                         <option value="activo" <%= usr.estado === 'activo' ? 'selected' : '' %>>Activo</option>
                                         <option value="inactivo" <%= usr.estado === 'inactivo' ? 'selected' : '' %>>Inactivo</option>
                                     </select>
                                     <button class="btn btn-linea btn-mini">Guardar</button>
                                 </form>
                             <% } %>
+                        </td>
+                        <td>
+                            <% const tieneCod = (usr.codigosRespaldoHashes || []).length > 0; %>
+                            <p class="mb-1.5 text-xs text-tinta-suave">Código de respaldo: <strong><%= tieneCod ? 'Activo' : 'Sin código' %></strong></p>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <a href="/admin/usuarios/<%= usr.id %>" class="btn btn-sol btn-mini">
+                                    <%- h.iconSvg('ojo', 'size-4 shrink-0') %> Ver perfil
+                                </a>
+                                <% if (usuario && usr.id !== usuario.id) { %>
+                                    <div x-data="{ abrir: false }">
+                                        <button type="button" class="btn btn-linea btn-mini" @click="abrir = !abrir" :aria-expanded="abrir">
+                                            <%- h.iconSvg('escudo', 'size-4 shrink-0') %> Clave
+                                        </button>
+                                        <form x-show="abrir" x-cloak method="POST" action="/admin/usuarios/<%= usr.id %>/contrasena"
+                                              data-confirmar="¿Asignar una nueva contraseña a <%= usr.nombre %> (<%= usr.correo %>)?"
+                                              class="mt-2 flex flex-wrap items-center gap-1.5">
+                                            <input type="password" name="nueva_contrasena" class="campo !w-40 !py-1 !text-xs"
+                                                   placeholder="Nueva clave (mín. 8)" required minlength="8" autocomplete="new-password">
+                                            <button class="btn btn-sol btn-mini">Aplicar</button>
+                                        </form>
+                                    </div>
+                                <% } %>
+                            </div>
                         </td>
                     </tr>
                 <% } %>

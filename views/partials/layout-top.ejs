@@ -130,10 +130,15 @@ const enlacesPublicos = [
                 <% } %>
                 <a href="/" class="mt-6 flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold text-white/90 hover:bg-white/10"><%- h.iconSvg('rejilla') %> Ver portal público</a>
             </div>
-            <form method="POST" action="/salir" class="relative border-t border-white/15 py-4 pl-4 pr-7" data-sin-bloqueo>
+            <div class="relative border-t border-white/15 py-4 pl-4 pr-7">
                 <div class="mb-2 px-1 text-sm text-white/80"><span class="block truncate"><%= u.nombre %></span><span class="text-xs font-extrabold uppercase tracking-[0.08em] text-white/70"><%= db.nombreRol(u.rol) %></span></div>
-                <button class="btn btn-linea-clara btn-mini w-full" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
-            </form>
+                <div class="space-y-1.5">
+                    <a href="/cambiar-contrasena" class="btn btn-linea-clara btn-mini w-full justify-start !px-3"><%- h.iconSvg('escudo', 'size-4 shrink-0') %> Cambiar contraseña</a>
+                    <form method="POST" action="/salir" data-sin-bloqueo>
+                        <button class="btn btn-linea-clara btn-mini w-full" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
+                    </form>
+                </div>
+            </div>
         </nav>
     </div>
 <% } else { %>
@@ -173,6 +178,7 @@ const enlacesPublicos = [
                             <% } else { %>
                                 <a href="/gestion/tablero" class="block px-3 py-2.5 font-semibold hover:bg-agua">Panel de gestión</a>
                             <% } %>
+                            <a href="/cambiar-contrasena" class="block px-3 py-2.5 font-semibold hover:bg-agua">Cambiar contraseña</a>
                             <form method="POST" action="/salir" data-sin-bloqueo>
                                 <button class="flex w-full items-center gap-2 px-3 py-2.5 text-left font-semibold hover:bg-agua" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
                             </form>
@@ -204,6 +210,7 @@ const enlacesPublicos = [
                     <% } else { %>
                         <li><a href="/gestion/tablero" class="flex min-h-12 items-center border-b border-linea font-semibold text-tierra">Panel de gestión</a></li>
                     <% } %>
+                    <li><a href="/cambiar-contrasena" class="flex min-h-12 items-center border-b border-linea font-semibold">Cambiar contraseña</a></li>
                     <li><form method="POST" action="/salir" data-sin-bloqueo><button class="flex min-h-12 w-full items-center gap-2 font-semibold"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button></form></li>
                 <% } else { %>
                     <li><a href="/ingresar" class="flex min-h-12 items-center border-b border-linea font-semibold">Ingresar o crear cuenta</a></li>

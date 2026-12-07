@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 import { db } from '../store/db.ts';
+import { guardarAhora, type PersistedSnapshot } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
@@ -348,42 +349,244 @@ adminRouter.put('/configuracion', directivoGuard, (req, res) => {
 });
 
 adminRouter.get('/usuarios', directivoGuard, (_req, res) => {
-  res.render('admin/usuarios/index', { usuarios: db.usuarios });
+  const solicitudesRecuperacion = db.registros
+    .filter((r) => r.accion === 'Recuperación')
+    .slice(0, 8);
+  res.render('admin/usuarios/index', { usuarios: db.usuarios, solicitudesRecuperacion });
 });
 
-adminRouter.post('/usuarios', directivoGuard, (req, res) => {
+const ROLES_VALIDOS: RolUsuario[] = ['vendedor', 'administrativo', 'directivo', 'cliente'];
+
+adminRouter.post('/usuarios', directivoGuard, async (req, res) => {
   const nombre = String(req.body.nombre || '').trim();
   const correo = String(req.body.correo || '').trim().toLowerCase();
-  const rol = String(req.body.rol || 'vendedor') as RolUsuario;
+  const rolReq = String(req.body.rol || 'vendedor') as RolUsuario;
+  const rol: RolUsuario = ROLES_VALIDOS.includes(rolReq) ? rolReq : 'vendedor';
   const pass = String(req.body.contrasena || '');
+  const cedula = String(req.body.cedula || '').trim().toUpperCase() || null;
+  const telefono = parseTelefonoOpcional(req.body.telefono);
+  const cargo = String(req.body.cargo || '').trim() || null;
+  const departamento = String(req.body.departamento || '').trim() || null;
+
   if (!nombre || !correo.includes('@') || pass.length < 8) {
     flashRedirect(req, res, '/admin/usuarios', { error: 'Completa nombre, correo válido y contraseña (mín. 8 caracteres).' });
+    return;
+  }
+  if (telefono.error) {
+    flashRedirect(req, res, '/admin/usuarios', { error: telefono.error });
     return;
   }
   if (db.usuarios.some((u) => u.correo.toLowerCase() === correo)) {
     flashRedirect(req, res, '/admin/usuarios', { error: 'Ya existe un usuario con ese correo.' });
     return;
   }
+  const nuevoId = Math.max(0, ...db.usuarios.map((u) => u.id)) + 1;
   db.usuarios.push({
-    id: Math.max(0, ...db.usuarios.map((u) => u.id)) + 1,
+    id: nuevoId,
     nombre,
     correo,
     contrasenaHash: bcrypt.hashSync(pass, 8),
     rol,
     estado: 'activo',
+    cedula,
+    telefono: telefono.valor || null,
+    cargo,
+    departamento,
+    fecha_ingreso: new Date(),
     createdAt: new Date(),
   });
   db.registrarCambio(req.usuario!, 'Creación', 'Usuario', `${nombre} (${rol})`);
-  flashRedirect(req, res, '/admin/usuarios', { exito: `Usuario ${nombre} creado.` });
+  await guardarAhora();
+  flashRedirect(req, res, `/admin/usuarios/${nuevoId}`, { exito: `Usuario ${nombre} creado.` });
 });
 
-adminRouter.put('/usuarios/:id', directivoGuard, (req, res) => {
+adminRouter.get('/usuarios/:id', directivoGuard, (req, res) => {
+  const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
+  if (!usr) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Usuario no encontrado.' });
+    return;
+  }
+
+  let codigosNuevos: string[] | null = null;
+  if (req.session?.codigosRespaldoAdmin?.userId === usr.id) {
+    codigosNuevos = req.session.codigosRespaldoAdmin.codigos;
+    delete req.session.codigosRespaldoAdmin;
+  }
+
+  const pedidosAtendidos = db.pedidos.filter((p) => !p.deletedAt && p.id_usuario === usr.id);
+  const ventasConfirmadasUsd =
+    Math.round(
+      pedidosAtendidos
+        .filter((p) => p.estado === 'confirmado')
+        .reduce((s, p) => s + p.total, 0) * 100
+    ) / 100;
+  const cotizacionesAtendidas = db.cotizaciones.filter((c) => c.id_usuario === usr.id).length;
+  const pagosGestionados = db.pagos.filter(
+    (p) => p.id_usuario_registro === usr.id || p.id_usuario_verifico === usr.id
+  ).length;
+  const movimientosInventario = db.movimientos.filter((m) => m.id_usuario === usr.id).length;
+  const actividadReciente = db.registros
+    .filter((r) => r.id_usuario === usr.id || r.usuario_nombre === usr.nombre)
+    .slice(0, 20);
+  const clienteVinculado = db.clientes.find((c) => c.id_usuario === usr.id) || null;
+
+  res.render('admin/usuarios/perfil', {
+    usr,
+    codigosDisponibles: (usr.codigosRespaldoHashes || []).length,
+    codigosNuevos,
+    clienteVinculado,
+    resumen: {
+      pedidos: pedidosAtendidos.length,
+      ventasConfirmadasUsd,
+      cotizaciones: cotizacionesAtendidas,
+      pagos: pagosGestionados,
+      movimientos: movimientosInventario,
+    },
+    actividadReciente,
+  });
+});
+
+adminRouter.put('/usuarios/:id', directivoGuard, async (req, res) => {
   const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
   if (usr && usr.id !== req.usuario!.id) {
     usr.estado = req.body.estado === 'inactivo' ? 'inactivo' : 'activo';
-    db.registrarCambio(req.usuario!, 'Estado', 'Usuario', `${usr.correo} → ${usr.estado}`);
+    const rolReq = String(req.body.rol || '') as RolUsuario;
+    if (ROLES_VALIDOS.includes(rolReq)) {
+      usr.rol = rolReq;
+    }
+    db.registrarCambio(
+      req.usuario!,
+      'Actualización',
+      'Usuario',
+      `${usr.correo} → ${db.nombreRol(usr.rol)}, ${usr.estado}`
+    );
+    await guardarAhora();
   }
   flashRedirect(req, res, '/admin/usuarios', { exito: 'Usuario actualizado.' });
+});
+
+adminRouter.put('/usuarios/:id/perfil', directivoGuard, async (req, res) => {
+  const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
+  if (!usr) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Usuario no encontrado.' });
+    return;
+  }
+
+  const nombre = String(req.body.nombre || '').trim();
+  const correo = String(req.body.correo || '').trim().toLowerCase();
+  const telefono = parseTelefonoOpcional(req.body.telefono);
+  const cedula = String(req.body.cedula || '').trim().toUpperCase() || null;
+  const cargo = String(req.body.cargo || '').trim() || null;
+  const departamento = String(req.body.departamento || '').trim() || null;
+  const direccion = String(req.body.direccion || '').trim() || null;
+  const notas = String(req.body.notas || '').trim() || null;
+  const fechaStr = String(req.body.fecha_ingreso || '').trim();
+
+  if (!nombre || !correo.includes('@')) {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: 'Nombre y correo válido son obligatorios.',
+    });
+    return;
+  }
+  if (telefono.error) {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: telefono.error,
+    });
+    return;
+  }
+  if (db.usuarios.some((u) => u.id !== usr.id && u.correo.toLowerCase() === correo)) {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: 'Otro usuario ya utiliza ese correo electrónico.',
+    });
+    return;
+  }
+
+  usr.nombre = nombre;
+  usr.correo = correo;
+  usr.cedula = cedula;
+  usr.telefono = telefono.valor || null;
+  usr.cargo = cargo;
+  usr.departamento = departamento;
+  usr.direccion = direccion;
+  usr.notas = notas;
+  if (fechaStr) {
+    const parsedDate = new Date(`${fechaStr}T08:00:00`);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      usr.fecha_ingreso = parsedDate;
+    }
+  } else {
+    usr.fecha_ingreso = null;
+  }
+
+  if (usr.id !== req.usuario!.id) {
+    usr.estado = req.body.estado === 'inactivo' ? 'inactivo' : 'activo';
+    const rolReq = String(req.body.rol || '') as RolUsuario;
+    if (ROLES_VALIDOS.includes(rolReq)) {
+      usr.rol = rolReq;
+    }
+  }
+
+  db.registrarCambio(
+    req.usuario!,
+    'Perfil actualizado',
+    'Usuario',
+    `${usr.nombre} (${usr.correo} · ${db.nombreRol(usr.rol)})`
+  );
+  await guardarAhora();
+  flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+    exito: `Ficha de ${usr.nombre} actualizada correctamente.`,
+  });
+});
+
+adminRouter.post('/usuarios/:id/codigos-respaldo', directivoGuard, async (req, res) => {
+  const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
+  if (!usr) {
+    flashRedirect(req, res, '/admin/usuarios', { error: 'Usuario no encontrado.' });
+    return;
+  }
+  const { planos, hashes } = h.generarCodigosRespaldo(1);
+  usr.codigosRespaldoHashes = hashes;
+  if (req.session) {
+    req.session.codigosRespaldoAdmin = { userId: usr.id, codigos: planos };
+  }
+  db.registrarCambio(
+    req.usuario!,
+    'Código de respaldo (Directivo)',
+    'Usuario',
+    `${usr.correo} (1 código emitido)`
+  );
+  await guardarAhora();
+  flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+    exito: `Se generó el código único de respaldo para ${usr.nombre}. Imprímelo o entrégalo ahora; por seguridad no se volverá a mostrar.`,
+  });
+});
+
+adminRouter.post('/usuarios/:id/contrasena', directivoGuard, async (req, res) => {
+  const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
+  const volverUrl = req.body.volver_perfil === '1' && usr ? `/admin/usuarios/${usr.id}` : '/admin/usuarios';
+  if (!usr) {
+    flashRedirect(req, res, '/admin/usuarios', { error: 'Usuario no encontrado.' });
+    return;
+  }
+  if (usr.id === req.usuario!.id) {
+    flashRedirect(req, res, '/cambiar-contrasena', {
+      error: 'Para cambiar tu propia contraseña, ingresa tu clave actual aquí.',
+    });
+    return;
+  }
+  const nueva = String(req.body.nueva_contrasena || '');
+  if (nueva.length < 8) {
+    flashRedirect(req, res, volverUrl, {
+      error: `La nueva contraseña para ${usr.nombre} debe tener al menos 8 caracteres.`,
+    });
+    return;
+  }
+  usr.contrasenaHash = bcrypt.hashSync(nueva, 8);
+  db.registrarCambio(req.usuario!, 'Restablecimiento de clave', 'Usuario', usr.correo);
+  await guardarAhora();
+  flashRedirect(req, res, volverUrl, {
+    exito: `Contraseña de ${usr.nombre} restablecida. Indícale ingresar con su nueva clave y cambiarla desde su menú.`,
+  });
 });
 
 function filtrarRegistros(query: Record<string, unknown>) {
@@ -513,18 +716,12 @@ adminRouter.get('/respaldos', directivoGuard, (_req, res) => {
   res.render('admin/respaldos', { respaldos: respaldosEnMemoria });
 });
 
-adminRouter.post('/respaldos', directivoGuard, (req, res) => {
+adminRouter.post('/respaldos', directivoGuard, async (req, res) => {
   const fecha = new Date();
   const nombre = `respaldo-rialto7-${fecha.toISOString().replace(/[:.]/g, '-')}.json`;
   const snapshot = {
     fecha: fecha.toISOString(),
-    productos: db.productos,
-    categorias: db.categorias,
-    clientes: db.clientes,
-    cotizaciones: db.cotizaciones,
-    pedidos: db.pedidos,
-    pagos: db.pagos,
-    registros: db.registros,
+    ...db.exportarEstado(),
   };
   respaldosEnMemoria.unshift({
     nombre,
@@ -533,6 +730,7 @@ adminRouter.post('/respaldos', directivoGuard, (req, res) => {
     json: JSON.stringify(snapshot, null, 2),
   });
   db.registrarCambio(req.usuario!, 'Respaldo', 'Sistema', nombre);
+  await guardarAhora();
   flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${nombre} generado.` });
 });
 
@@ -547,12 +745,19 @@ adminRouter.get('/respaldos/:nombre', directivoGuard, (req, res) => {
   res.send(r.json);
 });
 
-adminRouter.post('/respaldos/:nombre/restaurar', directivoGuard, (req, res) => {
+adminRouter.post('/respaldos/:nombre/restaurar', directivoGuard, async (req, res) => {
   const r = respaldosEnMemoria.find((x) => x.nombre === req.params.nombre);
   if (!r) {
     flashRedirect(req, res, '/admin/respaldos', { error: 'Respaldo no encontrado.' });
     return;
   }
-  db.registrarCambio(req.usuario!, 'Restauración', 'Sistema', r.nombre);
-  flashRedirect(req, res, '/admin/respaldos', { exito: `Instantánea ${r.nombre} verificada.` });
+  try {
+    const snap = JSON.parse(r.json) as PersistedSnapshot;
+    db.importarEstado(snap);
+    db.registrarCambio(req.usuario!, 'Restauración', 'Sistema', r.nombre);
+    await guardarAhora();
+    flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${r.nombre} restaurado correctamente.` });
+  } catch {
+    flashRedirect(req, res, '/admin/respaldos', { error: 'No se pudo leer el respaldo.' });
+  }
 });

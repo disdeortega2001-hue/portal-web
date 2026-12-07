@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import bcrypt from 'bcryptjs';
 import type { Producto } from '../types.ts';
 
 const SIGNING_SECRET = process.env.SIGNING_SECRET || 'rialto7-dev-signing-key-local';
@@ -276,4 +277,20 @@ export function iconSvg(nombre: string, className = 'size-5 shrink-0'): string {
     ubicacion: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
   };
   return `<svg class="${escapeHtml(className)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${trazos[nombre] ?? ''}</svg>`;
+}
+
+const ALFABETO_CODIGO = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+export function generarCodigosRespaldo(cantidad = 8): { planos: string[]; hashes: string[] } {
+  const planos: string[] = [];
+  const hashes: string[] = [];
+  for (let i = 0; i < cantidad; i++) {
+    let raw = '';
+    for (let j = 0; j < 8; j++) {
+      raw += ALFABETO_CODIGO[crypto.randomInt(ALFABETO_CODIGO.length)];
+    }
+    planos.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+    hashes.push(bcrypt.hashSync(raw, 8));
+  }
+  return { planos, hashes };
 }

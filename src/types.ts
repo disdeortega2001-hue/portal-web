@@ -7,6 +7,14 @@ export interface Usuario {
   contrasenaHash: string;
   rol: RolUsuario;
   estado: 'activo' | 'inactivo';
+  cedula?: string | null;
+  telefono?: string | null;
+  cargo?: string | null;
+  departamento?: string | null;
+  direccion?: string | null;
+  fecha_ingreso?: Date | null;
+  notas?: string | null;
+  codigosRespaldoHashes?: string[];
   createdAt: Date;
 }
 

@@ -26,6 +26,8 @@ declare module 'express-session' {
     old?: Record<string, string>;
     errors?: Record<string, string>;
     recordado?: RecordadoDatos;
+    codigosRespaldoGenerados?: string[];
+    codigosRespaldoAdmin?: { userId: number; codigos: string[] };
   }
 }
 

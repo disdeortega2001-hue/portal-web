@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { calcularComercial, type LineaEntrada } from '../services/calculadora.ts';
 import { METODOS_PAGO, OPCIONES_CREDITO } from '../services/helpers.ts';
+import { programarGuardado, type PersistedSnapshot } from './persistencia.ts';
 import type {
   Categoria,
   Cliente,
@@ -48,8 +49,121 @@ class Store {
     reg: 1,
   };
 
+  private hidratado = false;
+
   constructor() {
     this.seed();
+    this.hidratado = true;
+  }
+
+  exportarEstado(): PersistedSnapshot {
+    return {
+      version: 1,
+      usuarios: this.usuarios,
+      categorias: this.categorias,
+      productos: this.productos,
+      clientes: this.clientes,
+      cotizaciones: this.cotizaciones,
+      detalleCotizaciones: this.detalleCotizaciones,
+      pedidos: this.pedidos,
+      detallePedidos: this.detallePedidos,
+      pagos: this.pagos,
+      movimientos: this.movimientos,
+      reportes: this.reportes,
+      registros: this.registros,
+      config: Array.from(this.config.entries()),
+      seq: { ...this.seq },
+    };
+  }
+
+  importarEstado(snap: PersistedSnapshot): void {
+    const asDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v || Date.now())));
+    const asOptDate = (v: unknown): Date | null => (v ? asDate(v) : null);
+    const maxId = (arr: Array<{ id: number }>) => arr.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
+
+    if (Array.isArray(snap.usuarios)) {
+      this.usuarios = (snap.usuarios as Usuario[]).map((u) => ({
+        ...u,
+        codigosRespaldoHashes: Array.isArray(u.codigosRespaldoHashes)
+          ? u.codigosRespaldoHashes.filter((x) => typeof x === 'string')
+          : [],
+        fecha_ingreso: asOptDate(u.fecha_ingreso),
+        createdAt: asDate(u.createdAt),
+      }));
+    }
+    if (Array.isArray(snap.categorias)) {
+      this.categorias = (snap.categorias as Categoria[]).map((c) => ({ ...c, deletedAt: asOptDate(c.deletedAt) }));
+    }
+    if (Array.isArray(snap.productos)) {
+      this.productos = (snap.productos as Producto[]).map((p) => ({ ...p, deletedAt: asOptDate(p.deletedAt) }));
+    }
+    if (Array.isArray(snap.clientes)) {
+      this.clientes = (snap.clientes as Cliente[]).map((c) => ({
+        ...c,
+        solicitud_vinculacion_en: asOptDate(c.solicitud_vinculacion_en),
+      }));
+    }
+    if (Array.isArray(snap.cotizaciones)) {
+      this.cotizaciones = (snap.cotizaciones as Cotizacion[]).map((c) => ({ ...c, fecha: asDate(c.fecha) }));
+    }
+    if (Array.isArray(snap.detalleCotizaciones)) {
+      this.detalleCotizaciones = snap.detalleCotizaciones as DetalleCotizacion[];
+    }
+    if (Array.isArray(snap.pedidos)) {
+      this.pedidos = (snap.pedidos as Pedido[]).map((p) => ({
+        ...p,
+        fecha: asDate(p.fecha),
+        fecha_confirmacion: asOptDate(p.fecha_confirmacion),
+        credito_vence_en: asOptDate(p.credito_vence_en),
+        ultimo_recordatorio_en: asOptDate(p.ultimo_recordatorio_en),
+        entregado_en: asOptDate(p.entregado_en),
+        devolucion_solicitada_en: asOptDate(p.devolucion_solicitada_en),
+        deletedAt: asOptDate(p.deletedAt),
+      }));
+    }
+    if (Array.isArray(snap.detallePedidos)) {
+      this.detallePedidos = snap.detallePedidos as DetallePedido[];
+    }
+    if (Array.isArray(snap.pagos)) {
+      this.pagos = (snap.pagos as Pago[]).map((p) => ({
+        ...p,
+        fecha_pago: asDate(p.fecha_pago),
+        verificado_en: asOptDate(p.verificado_en),
+      }));
+    }
+    if (Array.isArray(snap.movimientos)) {
+      this.movimientos = (snap.movimientos as MovimientoInventario[]).map((m) => ({ ...m, fecha: asDate(m.fecha) }));
+    }
+    if (Array.isArray(snap.reportes)) {
+      this.reportes = (snap.reportes as Reporte[]).map((r) => ({ ...r, fecha: asDate(r.fecha) }));
+    }
+    if (Array.isArray(snap.registros)) {
+      this.registros = (snap.registros as RegistroCambio[]).map((r) => ({ ...r, fecha: asDate(r.fecha) }));
+    }
+    if (Array.isArray(snap.config)) {
+      this.config = new Map(
+        snap.config.map(([k, entry]) => {
+          const e = entry as ConfigEntry;
+          return [k, { ...e, updatedAt: asDate(e.updatedAt) }];
+        })
+      );
+    }
+
+    const s = snap.seq || {};
+    this.seq = {
+      usuario: Math.max(Number(s.usuario || 1), maxId(this.usuarios) + 1),
+      categoria: Math.max(Number(s.categoria || 1), maxId(this.categorias) + 1),
+      producto: Math.max(Number(s.producto || 1), maxId(this.productos) + 1),
+      cliente: Math.max(Number(s.cliente || 1), maxId(this.clientes) + 1),
+      cotizacion: Math.max(Number(s.cotizacion || 1), maxId(this.cotizaciones) + 1),
+      detCot: Math.max(Number(s.detCot || 1), maxId(this.detalleCotizaciones) + 1),
+      pedido: Math.max(Number(s.pedido || 1), maxId(this.pedidos) + 1),
+      detPed: Math.max(Number(s.detPed || 1), maxId(this.detallePedidos) + 1),
+      pago: Math.max(Number(s.pago || 1), maxId(this.pagos) + 1),
+      mov: Math.max(Number(s.mov || 1), maxId(this.movimientos) + 1),
+      rep: Math.max(Number(s.rep || 1), maxId(this.reportes) + 1),
+      reg: Math.max(Number(s.reg || 1), maxId(this.registros) + 1),
+    };
   }
 
   // ---- Config helpers ----
@@ -65,6 +179,7 @@ class Store {
       descripcion: descripcion || prev?.descripcion || '',
       updatedAt: date,
     });
+    if (this.hidratado) programarGuardado();
   }
 
   tasaCambio(): number {
@@ -151,6 +266,7 @@ class Store {
       entidad,
       detalle,
     });
+    if (this.hidratado) programarGuardado();
   }
 
   // ---- Product & Stock helpers ----
@@ -784,6 +900,13 @@ class Store {
       contrasenaHash: hash,
       rol: 'directivo',
       estado: 'activo',
+      cedula: 'V-11420315',
+      telefono: '0414-5550101',
+      cargo: 'Directora General',
+      departamento: 'Dirección',
+      direccion: 'Acarigua, Edo. Portuguesa',
+      fecha_ingreso: new Date('2018-03-12T08:00:00Z'),
+      notas: 'Responsable principal de autorización, auditoría y configuración del portal.',
       createdAt: hace31Dias,
     };
     const administrativo: Usuario = {
@@ -793,6 +916,13 @@ class Store {
       contrasenaHash: hash,
       rol: 'administrativo',
       estado: 'activo',
+      cedula: 'V-14890210',
+      telefono: '0414-5550102',
+      cargo: 'Gerente Administrativo',
+      departamento: 'Administración y Finanzas',
+      direccion: 'Araure, Edo. Portuguesa',
+      fecha_ingreso: new Date('2019-07-01T08:00:00Z'),
+      notas: 'Encargado de verificación de pagos, créditos, inventario y reportes.',
       createdAt: hace31Dias,
     };
     const vendedor: Usuario = {
@@ -802,6 +932,13 @@ class Store {
       contrasenaHash: hash,
       rol: 'vendedor',
       estado: 'activo',
+      cedula: 'V-26450118',
+      telefono: '0412-5550103',
+      cargo: 'Asesora de Ventas',
+      departamento: 'Ventas y Mostrador',
+      direccion: 'Acarigua, Edo. Portuguesa',
+      fecha_ingreso: new Date('2022-02-15T08:00:00Z'),
+      notas: 'Atención de cotizaciones del portal, mostrador y despacho a clientes.',
       createdAt: hace31Dias,
     };
     const usuarioCliente: Usuario = {

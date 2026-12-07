@@ -9,6 +9,13 @@ import { authRouter } from './src/routes/auth.ts';
 import { gestionRouter } from './src/routes/gestion.ts';
 import { adminRouter } from './src/routes/admin.ts';
 import { db } from './src/store/db.ts';
+import {
+  guardarAhora,
+  inicializarPersistencia,
+  PgSessionStore,
+  programarGuardado,
+  usaPostgres,
+} from './src/store/persistencia.ts';
 import * as h from './src/services/helpers.ts';
 import { sincronizarTasaBcv } from './src/services/bcv.ts';
 
@@ -39,7 +46,12 @@ app.use((req, _res, next) => {
   next();
 });
 
-const sessionStore = new session.MemoryStore();
+const modoPersistencia = await inicializarPersistencia({
+  exportar: () => db.exportarEstado(),
+  importar: (snap) => db.importarEstado(snap),
+});
+
+const sessionStore = usaPostgres() ? new PgSessionStore() : new session.MemoryStore();
 const sessionSecret = process.env.SESSION_SECRET || 'rialto7-session-secret-local';
 
 const sessionMiddleware = session({
@@ -98,8 +110,13 @@ app.use((req, res, next) => {
 
 app.use(attachContext);
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    res.on('finish', () => {
+      programarGuardado();
+    });
+  }
   next();
 });
 
@@ -125,12 +142,27 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
   res.status(500).render('error', { codigo: 500, mensaje: 'Ocurrió un error interno. Intenta de nuevo.' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Portal Inversiones Rialto 7 corriendo en http://0.0.0.0:${PORT}`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(
+    `Portal Inversiones Rialto 7 corriendo en http://0.0.0.0:${PORT} (persistencia: ${modoPersistencia})`
+  );
   void sincronizarTasaBcv('Sistema').then((r) => {
-    if (r.ok && r.tasa) console.log(`Tasa BCV sincronizada: Bs. ${r.tasa.toFixed(2)}`);
+    if (r.ok && r.tasa) {
+      console.log(`Tasa BCV sincronizada: Bs. ${r.tasa.toFixed(2)}`);
+      void guardarAhora();
+    }
   });
   setInterval(() => {
-    void sincronizarTasaBcv('Sistema');
+    void sincronizarTasaBcv('Sistema').then((r) => {
+      if (r.ok) void guardarAhora();
+    });
   }, 4 * 60 * 60 * 1000).unref();
 });
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    void guardarAhora().finally(() => {
+      server.close(() => process.exit(0));
+    });
+  });
+}

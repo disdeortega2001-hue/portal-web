@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../store/db.ts';
+import { guardarAhora } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import { flashRedirect, parseClienteForm, requireAuth, requireRole, resolvePublicOrigin, uploadArchivo } from '../middleware/context.ts';
@@ -9,11 +10,36 @@ import type { Usuario } from '../types.ts';
 
 export const authRouter = Router();
 
+const MAX_INTENTOS_CODIGO = 5;
+const VENTANA_BLOQUEO_MS = 15 * 60 * 1000;
+const intentosRecuperacion = new Map<string, { count: number; blockedUntil: number }>();
+
 function normalizarIdentificacion(input: string): string {
   const s = input.trim().toUpperCase().replace(/\s+/g, '');
   const m = s.match(/^([VEJGP])[- ]?(\d{6,10})$/);
   if (m) return `${m[1]}-${m[2]}`;
   return s;
+}
+
+function buscarUsuarioPorIdentificador(entrada: string): Usuario | undefined {
+  const limpio = entrada.trim();
+  if (!limpio) return undefined;
+  if (limpio.includes('@')) {
+    return db.usuarios.find((u) => u.correo.toLowerCase() === limpio.toLowerCase());
+  }
+  const idNorm = normalizarIdentificacion(limpio);
+  const porCedula = db.usuarios.find(
+    (u) => u.cedula && normalizarIdentificacion(u.cedula) === idNorm
+  );
+  if (porCedula) return porCedula;
+  const cli = db.clientes.find((c) => c.identificacion.toUpperCase() === idNorm);
+  if (cli?.id_usuario) {
+    return db.usuarios.find((u) => u.id === cli.id_usuario);
+  }
+  if (cli?.id_usuario_solicitante) {
+    return db.usuarios.find((u) => u.id === cli.id_usuario_solicitante);
+  }
+  return undefined;
 }
 
 authRouter.get('/ingresar', (req, res) => {
@@ -27,19 +53,7 @@ authRouter.get('/ingresar', (req, res) => {
 authRouter.post('/ingresar', (req, res) => {
   const entrada = String(req.body.usuario || '').trim();
   const pass = String(req.body.contrasena || '');
-
-  let usuario: Usuario | undefined;
-  if (entrada.includes('@')) {
-    usuario = db.usuarios.find((u) => u.correo.toLowerCase() === entrada.toLowerCase());
-  } else {
-    const idNorm = normalizarIdentificacion(entrada);
-    const cli = db.clientes.find((c) => c.identificacion.toUpperCase() === idNorm);
-    if (cli?.id_usuario) {
-      usuario = db.usuarios.find((u) => u.id === cli.id_usuario);
-    } else if (cli?.id_usuario_solicitante) {
-      usuario = db.usuarios.find((u) => u.id === cli.id_usuario_solicitante);
-    }
-  }
+  const usuario = buscarUsuarioPorIdentificador(entrada);
 
   if (!usuario || !bcrypt.compareSync(pass, usuario.contrasenaHash)) {
     db.registrarCambio(
@@ -157,12 +171,153 @@ authRouter.get('/recuperar-contrasena', (_req, res) => {
   res.render('auth/recuperar');
 });
 
-authRouter.post('/recuperar-contrasena', (req, res) => {
+authRouter.post('/recuperar-contrasena', async (req, res) => {
   const dato = String(req.body.usuario || req.body.correo || '').trim() || 'sin dato';
   db.registrarCambio(`Visitante (${dato})`, 'Recuperación', 'Acceso', `Solicitud de recuperación para ${dato}`);
+  await guardarAhora();
   flashRedirect(req, res, '/ingresar', {
-    exito: 'Si existe una cuenta asociada, te contactaremos por tu correo o teléfono registrado para restablecer el acceso.',
+    exito: 'Solicitud registrada. Si eres personal de la empresa, el Directivo puede asignarte una nueva contraseña desde Administración → Usuarios. Si eres cliente, te contactaremos por tus canales registrados.',
   });
+});
+
+authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
+  const entrada = String(req.body.usuario || '').trim();
+  const codigoRaw = String(req.body.codigo || '');
+  const codigoNorm = codigoRaw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const nueva = String(req.body.nueva_contrasena || '');
+  const confirmacion = String(req.body.nueva_contrasena_confirmacion || '');
+
+  const ipKey = req.ip || req.socket.remoteAddress || 'local';
+  const intento = intentosRecuperacion.get(ipKey);
+  if (intento && intento.blockedUntil > Date.now()) {
+    flashRedirect(req, res, '/recuperar-contrasena', {
+      error: 'Demasiados intentos fallidos. Espera 15 minutos antes de intentar de nuevo.',
+      old: { usuario: entrada, modo: 'codigo' },
+      errors: {
+        codigo: 'Demasiados intentos fallidos. Espera 15 minutos antes de intentar de nuevo.',
+      },
+    });
+    return;
+  }
+
+  const errors: Record<string, string> = {};
+  if (!entrada) errors.usuario = 'Ingresa tu cédula, RIF o correo.';
+  if (codigoNorm.length < 6) errors.codigo = 'Ingresa un código de respaldo válido (ej. ABCD-1234).';
+  if (nueva.length < 8) errors.nueva_contrasena = 'La nueva contraseña debe tener al menos 8 caracteres.';
+  if (nueva !== confirmacion) errors.nueva_contrasena_confirmacion = 'Las contraseñas nuevas no coinciden.';
+
+  if (Object.keys(errors).length > 0) {
+    flashRedirect(req, res, '/recuperar-contrasena', {
+      old: { usuario: entrada, modo: 'codigo' },
+      errors,
+    });
+    return;
+  }
+
+  const usr = buscarUsuarioPorIdentificador(entrada);
+  const hashes = usr?.codigosRespaldoHashes || [];
+  const idx =
+    usr && usr.estado === 'activo'
+      ? hashes.findIndex((hash) => bcrypt.compareSync(codigoNorm, hash))
+      : -1;
+
+  if (!usr || usr.estado !== 'activo' || idx === -1) {
+    const prev = intentosRecuperacion.get(ipKey);
+    const bloqueoExpirado = Boolean(prev && prev.blockedUntil > 0 && prev.blockedUntil <= Date.now());
+    const nextCount = (bloqueoExpirado ? 0 : prev?.count || 0) + 1;
+    intentosRecuperacion.set(ipKey, {
+      count: nextCount,
+      blockedUntil: nextCount >= MAX_INTENTOS_CODIGO ? Date.now() + VENTANA_BLOQUEO_MS : 0,
+    });
+    db.registrarCambio(
+      usr ?? `Visitante (${entrada || 'sin usuario'})`,
+      'Código inválido',
+      'Acceso',
+      `Intento de recuperación fallido para «${entrada}»`
+    );
+    flashRedirect(req, res, '/recuperar-contrasena', {
+      old: { usuario: entrada, modo: 'codigo' },
+      errors: { codigo: 'Usuario o código de respaldo inválido.' },
+    });
+    return;
+  }
+
+  intentosRecuperacion.delete(ipKey);
+  hashes.splice(idx, 1);
+  usr.codigosRespaldoHashes = hashes;
+  usr.contrasenaHash = bcrypt.hashSync(nueva, 8);
+  db.registrarCambio(
+    usr,
+    'Recuperación con código',
+    'Acceso',
+    `${usr.correo} (${hashes.length} códigos restantes)`
+  );
+  await guardarAhora();
+  flashRedirect(req, res, '/ingresar', {
+    old: { usuario: usr.correo },
+    exito:
+      hashes.length > 0
+        ? `¡Acceso recuperado! Tu contraseña se actualizó con tu código de respaldo (te quedan ${hashes.length}).`
+        : '¡Acceso recuperado! Tu contraseña se actualizó y tu código de respaldo fue consumido. Genera uno nuevo en «Cambiar contraseña».',
+  });
+});
+
+authRouter.get('/cambiar-contrasena', requireAuth, (req, res) => {
+  const codigosNuevos = req.session?.codigosRespaldoGenerados || null;
+  if (req.session?.codigosRespaldoGenerados) {
+    delete req.session.codigosRespaldoGenerados;
+  }
+  const codigosDisponibles = (req.usuario!.codigosRespaldoHashes || []).length;
+  res.render('auth/cambiar-contrasena', {
+    destinoVolver: db.esPersonal(req.usuario) ? '/gestion/tablero' : '/mi-cuenta/pedidos',
+    codigosDisponibles,
+    codigosNuevos,
+  });
+});
+
+authRouter.post('/cambiar-contrasena/codigos', requireAuth, async (req, res) => {
+  const usr = req.usuario!;
+  const { planos, hashes } = h.generarCodigosRespaldo(1);
+  usr.codigosRespaldoHashes = hashes;
+  if (req.session) {
+    req.session.codigosRespaldoGenerados = planos;
+  }
+  db.registrarCambio(usr, 'Código de respaldo', 'Acceso', `${usr.correo} (1 código generado)`);
+  await guardarAhora();
+  flashRedirect(req, res, '/cambiar-contrasena', {
+    exito: 'Generamos tu código único de respaldo. Guárdalo o imprímelo ahora.',
+  });
+});
+
+authRouter.post('/cambiar-contrasena', requireAuth, async (req, res) => {
+  const actual = String(req.body.contrasena_actual || '');
+  const nueva = String(req.body.nueva_contrasena || '');
+  const confirmacion = String(req.body.nueva_contrasena_confirmacion || '');
+  const usr = req.usuario!;
+
+  const errors: Record<string, string> = {};
+  if (!actual || !bcrypt.compareSync(actual, usr.contrasenaHash)) {
+    errors.contrasena_actual = 'La contraseña actual no es correcta.';
+  }
+  if (nueva.length < 8) {
+    errors.nueva_contrasena = 'La nueva contraseña debe tener al menos 8 caracteres.';
+  } else if (nueva === actual) {
+    errors.nueva_contrasena = 'La nueva contraseña debe ser distinta a la actual.';
+  }
+  if (nueva !== confirmacion) {
+    errors.nueva_contrasena_confirmacion = 'Las contraseñas nuevas no coinciden.';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    flashRedirect(req, res, '/cambiar-contrasena', { errors });
+    return;
+  }
+
+  usr.contrasenaHash = bcrypt.hashSync(nueva, 8);
+  db.registrarCambio(usr, 'Cambio de clave', 'Acceso', usr.correo);
+  await guardarAhora();
+  const destino = db.esPersonal(usr) ? '/gestion/tablero' : '/mi-cuenta/pedidos';
+  flashRedirect(req, res, destino, { exito: 'Tu contraseña se actualizó correctamente.' });
 });
 
 authRouter.post('/salir', requireAuth, (req, res) => {
