@@ -30,6 +30,13 @@ const cabeceraHtml = `
         <a href="/catalogo" class="btn btn-tierra mt-5">Ir al catálogo</a>
     </div>
 <% } else { %>
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm font-semibold text-tinta-suave"><%= pedidos.length %> <%= pedidos.length === 1 ? 'compra registrada' : 'compras registradas' %></p>
+        <div class="flex flex-wrap gap-2">
+            <a href="/mi-cuenta/pedidos/exportar" class="btn btn-linea btn-mini"><%- h.iconSvg('excel', 'size-4') %> Descargar Excel</a>
+            <a href="/mi-cuenta/pedidos/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-tierra btn-mini"><%- h.iconSvg('pdf', 'size-4') %> Imprimir / PDF</a>
+        </div>
+    </div>
     <ul class="space-y-4">
         <% for (const ped of pedidos) { %>
             <li class="lobulo flex flex-wrap items-center justify-between gap-4 p-5">

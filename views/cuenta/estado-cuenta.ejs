@@ -14,7 +14,7 @@ const cabeceraHtml = `
             <p class="titular text-4xl text-rialto cifra"><%= h.formatUsd(deudaTotal) %></p>
             <p class="apoyo text-sm cifra"><%= h.formatBs(deudaTotal * db.tasaCambio()) %> a tasa BCV</p>
         </div>
-        <button type="button" onclick="window.print()" class="btn btn-linea btn-mini"><%- h.iconSvg('pdf', 'size-4') %> Imprimir estado</button>
+        <button type="button" onclick="(window.imprimirDocumento || window.print)()" class="btn btn-linea btn-mini"><%- h.iconSvg('pdf', 'size-4') %> Imprimir estado</button>
     </div>
 
     <% if (pedidosCredito.length === 0) { %>

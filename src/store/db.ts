@@ -735,7 +735,7 @@ class Store {
 
   registrarReporte(
     usuario: Usuario,
-    tipo: 'ventas' | 'inventario',
+    tipo: 'ventas' | 'compras' | 'inventario',
     formato: 'pantalla' | 'pdf' | 'excel',
     filtros: Record<string, unknown>,
     registros: number

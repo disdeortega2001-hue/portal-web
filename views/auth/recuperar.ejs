@@ -12,6 +12,7 @@ const oldVals = typeof old !== 'undefined' && old ? old : {};
         <div>
             <label for="usuario" class="etiqueta">Cédula, RIF o correo *</label>
             <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo" required autofocus placeholder="Ej. V-12345678">
+            <p class="error-campo">Ingresa tu cédula, RIF o correo registrado.</p>
         </div>
         <button class="btn btn-tierra btn-grande w-full">Enviar instrucciones <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
     </form>

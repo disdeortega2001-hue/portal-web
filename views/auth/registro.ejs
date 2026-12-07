@@ -19,6 +19,7 @@ const errs = typeof errors !== 'undefined' && errors ? errors : {};
             <div>
                 <label for="contrasena_confirmacion" class="etiqueta">Repite la contraseña *</label>
                 <input type="password" id="contrasena_confirmacion" name="contrasena_confirmacion" class="campo" required minlength="8" autocomplete="new-password">
+                <p class="error-campo">Repite tu contraseña (mínimo 8 caracteres).</p>
             </div>
         </div>
         <button class="btn btn-tierra btn-grande w-full">Crear mi cuenta <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>

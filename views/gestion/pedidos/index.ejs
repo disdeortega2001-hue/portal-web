@@ -1,8 +1,15 @@
+<%
+const qsPedidos = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
+%>
 <%- include('../../partials/layout-top', { titulo: 'Pedidos' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Pedidos',
     subtituloHtml: 'Ventas de mostrador, cotizaciones convertidas y pedidos en línea.',
-    accionesHtml: `<a href="/gestion/pedidos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a>`
+    accionesHtml: `
+      <a href="/gestion/pedidos/exportar?${qsPedidos}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/pedidos/pdf?${qsPedidos}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+      <a href="/gestion/pedidos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
+    `
 }) %>
 
 <%- include('../../partials/pestanas', {

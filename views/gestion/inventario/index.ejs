@@ -1,8 +1,15 @@
-<% const puedeAdmin = db.puedeAdministrar(usuario); %>
+<%
+const puedeAdmin = db.puedeAdministrar(usuario);
+const qsInv = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_stock: '1' } : {}) }).toString();
+%>
 <%- include('../../partials/layout-top', { titulo: 'Inventario' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Inventario',
-    subtituloHtml: `Umbral de bajo stock: <span class="cifra">${db.umbralStockBajo()}</span> unidades.`
+    subtituloHtml: `Umbral de bajo stock: <span class="cifra">${db.umbralStockBajo()}</span> unidades.`,
+    accionesHtml: `
+      <a href="/gestion/inventario/exportar${qsInv ? '?' + qsInv : ''}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/inventario/pdf?${qsInv ? qsInv + '&' : ''}auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+    `
 }) %>
 
 <% if (puedeAdmin) { %>

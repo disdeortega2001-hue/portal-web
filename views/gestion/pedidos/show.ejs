@@ -15,7 +15,10 @@ const saldoBs = db.saldoBs(pedido);
       ${pedido.entregado_en ? `<span class="estado estado-entregado">${pedido.entrega === 'envio' ? 'Entregado' : 'Retirado'}</span>` : ''}
       · <span class="cifra">${h.formatFechaHora(pedido.fecha)}</span>
     `,
-    accionesHtml: `<a href="/gestion/pedidos/${pedido.id}/comprobante" target="_blank" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} Comprobante</a>`
+    accionesHtml: `
+      <a href="/gestion/pedidos/${pedido.id}/excel" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel</a>
+      <a href="/gestion/pedidos/${pedido.id}/comprobante" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} Comprobante</a>
+    `
 }) %>
 
 <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">

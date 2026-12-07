@@ -32,27 +32,27 @@ const minDocActual = (tipoActual === 'J' || tipoActual === 'G') ? 8 : 6;
         <label for="nombre" class="etiqueta">Nombre o razón social *</label>
         <input type="text" id="nombre" name="nombre" value="<%= oldVals.nombre || rec.nombre || '' %>"
                class="campo <%= errs.nombre ? 'is-invalid' : '' %>" required minlength="3" maxlength="150" autocomplete="name">
-        <p class="error-campo"><%= errs.nombre || 'Escribe tu nombre (mínimo 3 letras).' %></p>
+        <p class="error-campo <%= errs.nombre ? '!block' : '' %>"><%= errs.nombre || 'Escribe tu nombre (mínimo 3 letras).' %></p>
     </div>
     <div class="<%= col %>">
         <label for="telefono" class="etiqueta">Teléfono *</label>
         <input type="tel" id="telefono" name="telefono" value="<%= oldVals.telefono || rec.telefono || '' %>"
                class="campo cifra <%= errs.telefono ? 'is-invalid' : '' %>" required pattern="0[0-9]{3}-[0-9]{7}" minlength="12" maxlength="12"
                data-telefono placeholder="0414-1234567" inputmode="numeric" autocomplete="tel">
-        <p class="error-campo"><%= errs.telefono || 'Solo números, 11 dígitos exactos (ej. 0414-1234567).' %></p>
+        <p class="error-campo <%= errs.telefono ? '!block' : '' %>"><%= errs.telefono || 'Solo números, 11 dígitos exactos (ej. 0414-1234567).' %></p>
     </div>
     <% if (!(typeof sinCorreo !== 'undefined' && sinCorreo)) { %>
     <div class="<%= col %>">
         <label for="correo" class="etiqueta">Correo <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? '*' : '(opcional)' %></label>
         <input type="email" id="correo" name="correo" value="<%= oldVals.correo || rec.correo || '' %>"
                class="campo <%= errs.correo ? 'is-invalid' : '' %>" maxlength="150" autocomplete="email" <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? 'required' : '' %>>
-        <p class="error-campo"><%= errs.correo || 'Escribe un correo válido.' %></p>
+        <p class="error-campo <%= errs.correo ? '!block' : '' %>"><%= errs.correo || 'Escribe un correo válido.' %></p>
     </div>
     <% } %>
     <div class="sm:col-span-2">
         <label for="direccion" class="etiqueta">Dirección *</label>
         <input type="text" id="direccion" name="direccion" value="<%= oldVals.direccion || rec.direccion || '' %>"
                class="campo <%= errs.direccion ? 'is-invalid' : '' %>" required minlength="5" maxlength="255" placeholder="Finca, sector, municipio" autocomplete="street-address">
-        <p class="error-campo"><%= errs.direccion || 'Escribe la dirección de entrega.' %></p>
+        <p class="error-campo <%= errs.direccion ? '!block' : '' %>"><%= errs.direccion || 'Escribe la dirección de entrega.' %></p>
     </div>
 </div>

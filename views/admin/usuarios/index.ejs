@@ -33,13 +33,17 @@
                         <td><%= db.nombreRol(usr.rol) %></td>
                         <td><span class="estado estado-<%= usr.estado === 'activo' ? 'disponible' : 'anulado' %>"><%= usr.estado %></span></td>
                         <td>
-                            <form method="POST" action="/admin/usuarios/<%= usr.id %>?_method=PUT" class="flex gap-1.5">
-                                <select name="estado" class="campo !py-1 !text-xs">
-                                    <option value="activo" <%= usr.estado === 'activo' ? 'selected' : '' %>>Activo</option>
-                                    <option value="inactivo" <%= usr.estado === 'inactivo' ? 'selected' : '' %>>Inactivo</option>
-                                </select>
-                                <button class="btn btn-linea btn-mini">Guardar</button>
-                            </form>
+                            <% if (usuario && usr.id === usuario.id) { %>
+                                <span class="text-xs font-semibold text-tinta-suave">Tu cuenta actual</span>
+                            <% } else { %>
+                                <form method="POST" action="/admin/usuarios/<%= usr.id %>?_method=PUT" class="flex gap-1.5">
+                                    <select name="estado" class="campo !py-1 !text-xs">
+                                        <option value="activo" <%= usr.estado === 'activo' ? 'selected' : '' %>>Activo</option>
+                                        <option value="inactivo" <%= usr.estado === 'inactivo' ? 'selected' : '' %>>Inactivo</option>
+                                    </select>
+                                    <button class="btn btn-linea btn-mini">Guardar</button>
+                                </form>
+                            <% } %>
                         </td>
                     </tr>
                 <% } %>

@@ -2,12 +2,16 @@
 const f = typeof filtros !== 'undefined' && filtros ? filtros : { q: '', usuario: '', accion: '', entidad: '', desde: '', hasta: '' };
 const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => Boolean(v))).toString();
 const exportUrl = '/admin/registro-de-cambios/exportar' + (qs ? '?' + qs : '');
+const pdfUrl = '/admin/registro-de-cambios/pdf' + (qs ? '?' + qs + '&auto=1' : '?auto=1');
 %>
 <%- include('../partials/layout-top', { titulo: 'Registro de cambios' }) %>
 <%- include('../partials/encabezado', {
     titulo: 'Registro de cambios',
     subtituloHtml: `Bitácora completa de acciones del sistema (${registros.length}${typeof totalRegistros !== 'undefined' && totalRegistros !== registros.length ? ' de ' + totalRegistros : ''} eventos).`,
-    accionesHtml: `<a href="${exportUrl}" class="btn btn-sol">${h.iconSvg('excel', 'size-4')} Exportar Excel</a>`
+    accionesHtml: `
+      <a href="${exportUrl}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="${pdfUrl}" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+    `
 }) %>
 
 <form method="GET" action="/admin/registro-de-cambios" class="lobulo mb-6 grid gap-3 p-5 sm:grid-cols-3 lg:grid-cols-6 items-end">

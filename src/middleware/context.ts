@@ -285,3 +285,32 @@ export const uploadMemory = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+
+export function resolvePublicOrigin(req: Request): string {
+  const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+  let host = fwdHost || req.get('host') || '';
+
+  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(host)) {
+    const originHdr = String(req.headers.origin || '').trim();
+    const refererHdr = String(req.headers.referer || '').trim();
+    for (const raw of [originHdr, refererHdr]) {
+      if (!raw) continue;
+      try {
+        const u = new URL(raw);
+        if (u.host && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(u.host)) {
+          return `${u.protocol}//${u.host}`;
+        }
+      } catch {
+        // Ignorar URL inválida
+      }
+    }
+  }
+
+  const protoHdr = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const isHttps =
+    req.secure ||
+    protoHdr === 'https' ||
+    host.includes('.run.app') ||
+    host.includes('.googleusercontent.com');
+  return `${isHttps ? 'https' : req.protocol || 'http'}://${host}`;
+}

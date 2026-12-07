@@ -100,6 +100,7 @@ export function generarReporteVentas(filtros: {
   hasta: string;
   id_producto?: number | null;
   id_vendedor?: number | null;
+  id_categoria?: number | null;
 }) {
   const desde = new Date(filtros.desde + 'T00:00:00');
   const hasta = new Date(filtros.hasta + 'T23:59:59');
@@ -132,7 +133,10 @@ export function generarReporteVentas(filtros: {
   for (const ped of pedidosConfirmados) {
     const cliente = db.clientes.find((c) => c.id === ped.id_cliente);
     const vend = db.usuarios.find((u) => u.id === ped.id_usuario);
-    const dets = db.detallesDePedido(ped.id).filter((d) => !filtros.id_producto || d.id_producto === filtros.id_producto);
+    const dets = db.detallesDePedido(ped.id).filter((d) =>
+      (!filtros.id_producto || d.id_producto === filtros.id_producto) &&
+      (!filtros.id_categoria || d.producto.id_categoria === filtros.id_categoria)
+    );
     if (dets.length === 0) continue;
 
     pedidosIncluidos.add(ped.id);
@@ -196,7 +200,7 @@ export function generarReporteVentas(filtros: {
       pedidos: pedidosIncluidos.size,
       unidades,
       monto_lineas: montoLineas,
-      filtrado_por_producto: Boolean(filtros.id_producto),
+      filtrado_por_producto: Boolean(filtros.id_producto || filtros.id_categoria),
       facturado: {
         impuesto: Math.round(impTotal * 100) / 100,
         iva: Math.round(iva * 100) / 100,
@@ -292,3 +296,107 @@ export function generarReporteInventario(filtros: {
     },
   };
 }
+
+export function generarReporteCompras(filtros: {
+  desde: string;
+  hasta: string;
+  id_producto?: number | null;
+  id_vendedor?: number | null;
+  id_categoria?: number | null;
+}) {
+  const desde = new Date(filtros.desde + 'T00:00:00');
+  const hasta = new Date(filtros.hasta + 'T23:59:59');
+
+  const entradasMov = db.movimientos
+    .filter((m) => m.tipo === 'entrada' && m.fecha >= desde && m.fecha <= hasta)
+    .filter((m) => !filtros.id_producto || m.id_producto === filtros.id_producto)
+    .filter((m) => !filtros.id_vendedor || m.id_usuario === filtros.id_vendedor)
+    .filter((m) => {
+      if (!filtros.id_categoria) return true;
+      const p = db.productos.find((x) => x.id === m.id_producto);
+      return p?.id_categoria === filtros.id_categoria;
+    })
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+
+  let unidadesIngresadas = 0;
+  let valorEntradasUsd = 0;
+
+  const entradas = entradasMov.map((m) => {
+    const prod = db.productos.find((p) => p.id === m.id_producto);
+    const cat = prod ? db.categorias.find((c) => c.id === prod.id_categoria)?.nombre ?? '—' : '—';
+    const usr = m.id_usuario ? db.usuarios.find((u) => u.id === m.id_usuario)?.nombre ?? 'Sistema' : 'Sistema';
+    const costoRef = prod ? Number(prod.costo ?? prod.precio) : 0;
+    const subtotalEst = Math.round(costoRef * m.cantidad * 100) / 100;
+    unidadesIngresadas += m.cantidad;
+    valorEntradasUsd = Math.round((valorEntradasUsd + subtotalEst) * 100) / 100;
+    return {
+      fecha: m.fecha,
+      codigo_fabrica: prod?.codigo_fabrica ?? '—',
+      producto: prod?.nombre ?? `#${m.id_producto}`,
+      categoria: cat,
+      cantidad: m.cantidad,
+      stock_anterior: m.stock_anterior,
+      stock_nuevo: m.stock_nuevo,
+      precio_ref: costoRef,
+      valor_estimado: subtotalEst,
+      responsable: usr,
+      motivo: m.motivo,
+    };
+  });
+
+  const pedidosPortal = db.pedidos
+    .filter((p) => !p.deletedAt && p.origen === 'portal' && p.estado !== 'anulado')
+    .filter((p) => p.fecha >= desde && p.fecha <= hasta)
+    .filter((p) => !filtros.id_vendedor || p.id_usuario === filtros.id_vendedor)
+    .filter((p) => {
+      if (!filtros.id_producto && !filtros.id_categoria) return true;
+      return db.detallesDePedido(p.id).some(
+        (d) =>
+          (!filtros.id_producto || d.id_producto === filtros.id_producto) &&
+          (!filtros.id_categoria || d.producto.id_categoria === filtros.id_categoria)
+      );
+    })
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+
+  let totalPortalUsd = 0;
+  let totalPortalBs = 0;
+  let totalCobradoPortalUsd = 0;
+
+  const comprasEnLinea = pedidosPortal.map((p) => {
+    const cli = db.clientes.find((c) => c.id === p.id_cliente);
+    const dets = db.detallesDePedido(p.id);
+    const abonado = db.abonadoUsd(p);
+    totalPortalUsd = Math.round((totalPortalUsd + p.total) * 100) / 100;
+    totalPortalBs = Math.round((totalPortalBs + p.total_bs) * 100) / 100;
+    totalCobradoPortalUsd = Math.round((totalCobradoPortalUsd + abonado) * 100) / 100;
+    return {
+      fecha: p.fecha,
+      codigo: p.codigo,
+      cliente: cli?.nombre ?? '—',
+      identificacion: cli?.identificacion ?? '—',
+      items: dets.reduce((s, d) => s + d.cantidad, 0),
+      moneda: p.moneda_pago,
+      total_usd: p.total,
+      total_bs: p.total_bs,
+      abonado_usd: abonado,
+      estado: p.estado,
+      estado_pago: p.estado_pago,
+    };
+  });
+
+  return {
+    tipo: 'compras' as const,
+    entradas,
+    comprasEnLinea,
+    resumen: {
+      recepciones: entradas.length,
+      unidades_ingresadas: unidadesIngresadas,
+      valor_entradas_usd: valorEntradasUsd,
+      compras_linea: comprasEnLinea.length,
+      total_linea_usd: totalPortalUsd,
+      total_linea_bs: totalPortalBs,
+      cobrado_linea_usd: totalCobradoPortalUsd,
+    },
+  };
+}
+

@@ -6,15 +6,22 @@
     subtituloHtml: 'Selecciona el cliente, agrega los productos y registra el pedido.'
 }) %>
 
-<form method="POST" action="/gestion/pedidos" class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]"
+<form method="POST" action="/gestion/pedidos" class="needs-validation grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]" novalidate
       x-data="{
-        lineas: [{ id_producto: '<%= productos[0]?.id || '' %>', cantidad: 1 }],
+        siguienteId: 2,
+        lineas: [{ _id: 1, id_producto: '', cantidad: 1 }],
         moneda: 'USD',
         aCredito: false,
         productos: <%- h.escapeHtml(JSON.stringify(productos.map(p => ({ id: p.id, codigo: p.codigo_fabrica, nombre: p.nombre, precio: p.precio, stock: p.stock, exento: p.exento_iva })))) %>,
         tasa: <%= db.tasaCambio() %>,
         ivaPct: <%= db.porcentajeIva() %>,
         igtfPct: <%= db.porcentajeIgtf() %>,
+        agregarLinea() {
+          this.lineas.push({ _id: this.siguienteId++, id_producto: '', cantidad: 1 });
+        },
+        quitarLinea(idx) {
+          this.lineas.splice(idx, 1);
+        },
         prod(id) { return this.productos.find(p => String(p.id) === String(id)); },
         subtotal() {
           return this.lineas.reduce((s, l) => { const p = this.prod(l.id_producto); return s + (p ? p.precio * (Number(l.cantidad) || 0) : 0); }, 0);
@@ -31,11 +38,11 @@
         <div class="lobulo space-y-4 p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <label for="id_cliente" class="etiqueta !mb-0">Cliente *</label>
-                <a href="/gestion/clientes/nuevo" class="enlace text-sm">+ Registrar cliente nuevo</a>
+                <a href="/gestion/clientes/nuevo?volver=/gestion/pedidos/nuevo" class="enlace text-sm">+ Registrar cliente nuevo</a>
             </div>
             <select id="id_cliente" name="id_cliente" class="campo" required>
                 <% for (const c of clientes) { %>
-                    <option value="<%= c.id %>"><%= c.identificacion %> · <%= c.nombre %><%= c.credito_habilitado ? ' (Crédito habilitado)' : '' %></option>
+                    <option value="<%= c.id %>" <%= (typeof clienteSeleccionado !== 'undefined' && clienteSeleccionado === c.id) ? 'selected' : '' %>><%= c.identificacion %> · <%= c.nombre %><%= c.credito_habilitado ? ' (Crédito habilitado)' : '' %></option>
                 <% } %>
             </select>
 
@@ -56,23 +63,30 @@
         <div class="lobulo space-y-4 p-5">
             <div class="flex items-center justify-between">
                 <h2 class="seccion-titulo">Productos</h2>
-                <button type="button" class="btn btn-linea btn-mini" @click="lineas.push({ id_producto: '<%= productos[0]?.id || '' %>', cantidad: 1 })"><%- h.iconSvg('mas', 'size-4') %> Agregar línea</button>
+                <button type="button" class="btn btn-linea btn-mini" @click="agregarLinea()"><%- h.iconSvg('mas', 'size-4') %> Agregar línea</button>
             </div>
-            <template x-for="(l, idx) in lineas" :key="idx">
+            <template x-if="lineas.length === 0">
+                <div class="rounded-[8px] border border-dashed border-linea px-4 py-6 text-center">
+                    <p class="apoyo text-sm">No hay productos agregados en esta venta.</p>
+                    <button type="button" class="btn btn-linea btn-mini mt-3" @click="agregarLinea()"><%- h.iconSvg('mas', 'size-4') %> Agregar producto</button>
+                </div>
+            </template>
+            <template x-for="(l, idx) in lineas" :key="l._id">
                 <div class="grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-end gap-3 border-b border-linea pb-3">
                     <div>
                         <label class="etiqueta">Repuesto</label>
                         <select :name="'items[' + idx + '][id_producto]'" x-model="l.id_producto" class="campo" required>
-                            <template x-for="p in productos" :key="p.id">
-                                <option :value="p.id" x-text="p.codigo + ' · ' + p.nombre + ' ($' + p.precio + ', stock ' + p.stock + ')'"></option>
-                            </template>
+                            <option value="">Selecciona un repuesto…</option>
+                            <% for (const p of productos) { %>
+                                <option value="<%= p.id %>"><%= p.codigo_fabrica %> · <%= p.nombre %> ($<%= p.precio %>, stock <%= p.stock %>)</option>
+                            <% } %>
                         </select>
                     </div>
                     <div>
                         <label class="etiqueta">Cant.</label>
                         <input type="number" :name="'items[' + idx + '][cantidad]'" x-model.number="l.cantidad" min="1" max="999999" maxlength="6" class="campo cifra" data-solo-numeros required>
                     </div>
-                    <button type="button" class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta" @click="if (lineas.length > 1) lineas.splice(idx, 1)">Quitar</button>
+                    <button type="button" class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta" @click="quitarLinea(idx)">Quitar</button>
                 </div>
             </template>
         </div>
@@ -89,7 +103,7 @@
                 <p class="mt-1 text-right text-sm text-white/75 cifra" x-text="'Bs. ' + (total() * tasa).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></p>
             </div>
         </div>
-        <button class="btn btn-sol btn-grande w-full">Crear pedido <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+        <button class="btn btn-sol btn-grande w-full" :disabled="lineas.length === 0">Crear pedido <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
     </div>
 </form>
 

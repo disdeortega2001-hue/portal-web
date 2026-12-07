@@ -7,6 +7,7 @@ import {
   getCartResumen,
   parseClienteForm,
   resolveOrCreateCliente,
+  resolvePublicOrigin,
   uploadArchivo,
   uploadMemory,
 } from '../middleware/context.ts';
@@ -357,7 +358,8 @@ publicRouter.get('/cotizaciones/:id', (req, res) => {
     return;
   }
   const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
-  const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+  const rutaFirmada = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}`) : `/cotizaciones/${cot.id}`;
+  const fullUrl = `${resolvePublicOrigin(req)}${rutaFirmada}`;
   const urlPdf = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}/pdf`) : `/cotizaciones/${cot.id}/pdf`;
 
   res.render('cotizaciones/show', {
@@ -365,6 +367,7 @@ publicRouter.get('/cotizaciones/:id', (req, res) => {
     cliente,
     detalles: db.detallesDeCotizacion(cot.id),
     fullUrl,
+    rutaFirmada,
     urlPdf,
   });
 });
@@ -507,6 +510,7 @@ publicRouter.get('/pedido/:id', (req, res) => {
   const metodosDisp = db.metodosDisponibles();
   const metodosAbono = Object.fromEntries(Object.entries(metodosDisp).filter(([, m]) => m.en_linea));
   const firmado = h.signPath(`/pedido/${ped.id}`);
+  const qsFirmado = firmado.includes('?') ? firmado.split('?')[1] : '';
   res.render('cuenta/pedido', {
     pedido: ped,
     cliente: cli,
@@ -514,9 +518,10 @@ publicRouter.get('/pedido/:id', (req, res) => {
     pagos: db.pagosDePedido(ped.id),
     metodosAbono,
     sinCuenta: !req.cliente,
-    urlPedido: `${req.protocol}://${req.get('host')}${firmado}`,
-    urlPago: `/pedido/${ped.id}/pago?exp=${req.query.exp || ''}&sig=${req.query.sig || ''}`,
-    urlDevolucion: `/pedido/${ped.id}/devolucion?exp=${req.query.exp || ''}&sig=${req.query.sig || ''}`,
+    rutaPedido: firmado,
+    urlPedido: `${resolvePublicOrigin(req)}${firmado}`,
+    urlPago: `/pedido/${ped.id}/pago?${qsFirmado}`,
+    urlDevolucion: `/pedido/${ped.id}/devolucion?${qsFirmado}`,
     urlComprobante: h.signPath(`/pedido/${ped.id}/comprobante`),
   });
 });

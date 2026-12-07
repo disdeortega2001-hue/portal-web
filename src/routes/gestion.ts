@@ -1,8 +1,13 @@
 import { Router } from 'express';
-import * as XLSX from 'xlsx';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
-import { metricasTablero, generarReporteInventario, generarReporteVentas } from '../services/tablero.ts';
+import {
+  metricasTablero,
+  generarReporteInventario,
+  generarReporteVentas,
+  generarReporteCompras,
+} from '../services/tablero.ts';
+import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
   flashRedirect,
   parseClienteForm,
@@ -49,6 +54,163 @@ gestionRouter.get('/cotizaciones', (req, res) => {
     .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 
   res.render('gestion/cotizaciones/index', { cotizaciones, estado, q, conteos });
+});
+
+function filtrarCotizacionesLista(query: Record<string, unknown>) {
+  const estado = String(query.estado || 'todas');
+  const q = String(query.q || '').trim().toLowerCase();
+  const cotizaciones = db.cotizaciones
+    .filter((c) => estado === 'todas' || c.estado === estado)
+    .filter((c) => {
+      if (!q) return true;
+      const cli = db.clientes.find((x) => x.id === c.id_cliente);
+      return c.codigo.toLowerCase().includes(q) || (cli?.nombre.toLowerCase().includes(q) ?? false);
+    })
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+  return { estado, q, cotizaciones };
+}
+
+gestionRouter.get('/cotizaciones/exportar', async (req, res) => {
+  const { estado, q, cotizaciones } = filtrarCotizacionesLista(req.query);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Cotizaciones',
+      titulo: 'Listado de Cotizaciones',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [
+        ['Estado', estado],
+        ['Búsqueda', q || 'Todas'],
+      ],
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Teléfono', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Impuesto USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: cotizaciones.map((cot) => {
+        const cli = db.clientes.find((c) => c.id === cot.id_cliente);
+        return [
+          cot.codigo,
+          cot.fecha,
+          cli?.nombre ?? '—',
+          cli?.identificacion ?? '—',
+          cli?.telefono ?? '—',
+          cot.moneda_pago,
+          cot.subtotal,
+          cot.impuesto,
+          cot.total,
+          cot.total_bs,
+          cot.estado.toUpperCase(),
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Cotizaciones',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Cotizaciones', `Excel (${cotizaciones.length} registros)`);
+  await enviarExcel(res, `cotizaciones-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/cotizaciones/pdf', (req, res) => {
+  const { estado, q, cotizaciones } = filtrarCotizacionesLista(req.query);
+  const totalUsd = Math.round(cotizaciones.reduce((s, c) => s + c.total, 0) * 100) / 100;
+  const totalBs = Math.round(cotizaciones.reduce((s, c) => s + c.total_bs, 0) * 100) / 100;
+  const qs = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
+  db.registrarCambio(req.usuario!, 'Exportación', 'Cotizaciones', `PDF (${cotizaciones.length} registros)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Listado de Cotizaciones',
+    categoriaDoc: 'Gestión comercial · Cotizaciones',
+    volverUrl: `/gestion/cotizaciones?${qs}`,
+    excelUrl: `/gestion/cotizaciones/exportar?${qs}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Estado', estado],
+      ['Búsqueda', q || 'Todas'],
+      ['Cantidad', String(cotizaciones.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Cotizaciones', valor: String(cotizaciones.length) },
+      { etiqueta: 'Total USD', valor: h.formatUsd(totalUsd), destacado: true },
+      { etiqueta: 'Total Bs.', valor: h.formatBs(totalBs) },
+    ],
+    secciones: [
+      {
+        titulo: `Detalle de cotizaciones (${cotizaciones.length})`,
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Fecha' },
+          { titulo: 'Cliente' },
+          { titulo: 'Identificación' },
+          { titulo: 'Estado' },
+          { titulo: 'Total USD', derecha: true, negrita: true },
+          { titulo: 'Total Bs.', derecha: true },
+        ],
+        filas: cotizaciones.map((c) => {
+          const cli = db.clientes.find((x) => x.id === c.id_cliente);
+          return [
+            c.codigo,
+            h.formatFechaHora(c.fecha),
+            cli?.nombre ?? '—',
+            cli?.identificacion ?? '—',
+            c.estado.toUpperCase(),
+            h.formatUsd(c.total),
+            h.formatBs(c.total_bs),
+          ];
+        }),
+        totales:
+          cotizaciones.length > 0
+            ? ['TOTAL', '', '', '', '', h.formatUsd(totalUsd), h.formatBs(totalBs)]
+            : [],
+      },
+    ],
+  });
+});
+
+gestionRouter.get('/cotizaciones/:id/excel', async (req, res) => {
+  const cot = db.cotizaciones.find((c) => c.id === Number(req.params.id));
+  if (!cot) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Cotización no encontrada.' });
+    return;
+  }
+  const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
+  const dets = db.detallesDeCotizacion(cot.id);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: cot.codigo,
+      titulo: `Cotización ${cot.codigo}`,
+      subtitulo: `Cliente: ${cliente.nombre} (${cliente.identificacion}) · Fecha: ${h.formatFechaHora(cot.fecha)}`,
+      filtros: [
+        ['Moneda', `${cot.moneda_pago} (${cot.tipo_impuesto} ${cot.porcentaje_impuesto}%)`],
+        ['Tasa BCV', `${cot.tasa_cambio.toFixed(2)} Bs/USD`],
+        ['Estado', cot.estado.toUpperCase()],
+      ],
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Precio Unit. USD', formato: 'usd' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: dets.map((d) => [d.producto.codigo_fabrica, d.producto.nombre, d.cantidad, d.precio_unitario, d.subtotal]),
+      mostrarTotales: true,
+      tablaNombre: `Tabla_${cot.codigo}`,
+    },
+    1
+  );
+  await enviarExcel(res, `${cot.codigo}.xlsx`, wb);
 });
 
 gestionRouter.get('/cotizaciones/:id', (req, res) => {
@@ -123,10 +285,189 @@ gestionRouter.get('/pedidos', (req, res) => {
   res.render('gestion/pedidos/index', { pedidos, estado, q, conteos });
 });
 
-gestionRouter.get('/pedidos/nuevo', (_req, res) => {
+function filtrarPedidosLista(query: Record<string, unknown>) {
+  const estado = String(query.estado || 'todos');
+  const q = String(query.q || '').trim().toLowerCase();
+  const activos = db.pedidos.filter((p) => !p.deletedAt);
+  const pedidos = activos
+    .filter((p) => {
+      if (estado === 'todos') return true;
+      if (estado === 'devolucion') return Boolean(p.devolucion_solicitada_en && p.estado !== 'anulado');
+      return p.estado === estado;
+    })
+    .filter((p) => {
+      if (!q) return true;
+      const cli = db.clientes.find((c) => c.id === p.id_cliente);
+      return p.codigo.toLowerCase().includes(q) || (cli?.nombre.toLowerCase().includes(q) ?? false);
+    })
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+  return { estado, q, pedidos };
+}
+
+gestionRouter.get('/pedidos/exportar', async (req, res) => {
+  const { estado, q, pedidos } = filtrarPedidosLista(req.query);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Ventas y pedidos',
+      titulo: 'Listado de Ventas y Pedidos',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [
+        ['Filtro estado', estado],
+        ['Búsqueda', q || 'Todos'],
+      ],
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Origen', formato: 'texto' },
+        { header: 'Entrega', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Impuesto USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        { header: 'Abonado USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Saldo USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+        { header: 'Estado pago', formato: 'texto' },
+      ],
+      filas: pedidos.map((ped) => {
+        const cli = db.clientes.find((c) => c.id === ped.id_cliente);
+        return [
+          ped.codigo,
+          ped.fecha,
+          cli?.nombre ?? '—',
+          cli?.identificacion ?? '—',
+          ped.origen,
+          ped.entrega === 'envio' ? 'Envío' : 'Retiro',
+          ped.moneda_pago,
+          ped.subtotal,
+          ped.impuesto,
+          ped.total,
+          ped.total_bs,
+          db.abonadoUsd(ped),
+          db.saldoUsd(ped),
+          ped.estado.toUpperCase(),
+          ped.estado_pago.replace('_', ' ').toUpperCase(),
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Pedidos_Ventas',
+    },
+    1
+  );
+
+  const lineasFilas: Array<Array<string | number | Date>> = [];
+  for (const ped of pedidos) {
+    const cli = db.clientes.find((c) => c.id === ped.id_cliente);
+    for (const d of db.detallesDePedido(ped.id)) {
+      lineasFilas.push([
+        ped.codigo,
+        ped.fecha,
+        cli?.nombre ?? '—',
+        d.producto.codigo_fabrica,
+        d.producto.nombre,
+        d.cantidad,
+        d.precio_unitario,
+        d.subtotal,
+      ]);
+    }
+  }
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Detalle por pieza',
+      titulo: 'Detalle de Productos por Venta / Pedido',
+      columnas: [
+        { header: 'Pedido', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'P. Unit. USD', formato: 'usd' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: lineasFilas,
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Pedidos_Detalle',
+    },
+    2
+  );
+
+  db.registrarCambio(req.usuario!, 'Exportación', 'Pedidos', `Excel (${pedidos.length} pedidos)`);
+  await enviarExcel(res, `ventas-pedidos-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/pedidos/pdf', (req, res) => {
+  const { estado, q, pedidos } = filtrarPedidosLista(req.query);
+  const totalUsd = Math.round(pedidos.reduce((s, p) => s + p.total, 0) * 100) / 100;
+  const totalAbonado = Math.round(pedidos.reduce((s, p) => s + db.abonadoUsd(p), 0) * 100) / 100;
+  const totalSaldo = Math.round(pedidos.reduce((s, p) => s + db.saldoUsd(p), 0) * 100) / 100;
+  const qs = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
+  db.registrarCambio(req.usuario!, 'Exportación', 'Pedidos', `PDF (${pedidos.length} pedidos)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Listado de Ventas y Pedidos',
+    categoriaDoc: 'Gestión comercial · Ventas y Pedidos',
+    volverUrl: `/gestion/pedidos?${qs}`,
+    excelUrl: `/gestion/pedidos/exportar?${qs}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Estado', estado],
+      ['Búsqueda', q || 'Todos'],
+      ['Registros', String(pedidos.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Pedidos', valor: String(pedidos.length) },
+      { etiqueta: 'Total facturado', valor: h.formatUsd(totalUsd), destacado: true },
+      { etiqueta: 'Total abonado', valor: h.formatUsd(totalAbonado) },
+      { etiqueta: 'Saldo pendiente', valor: h.formatUsd(totalSaldo) },
+    ],
+    secciones: [
+      {
+        titulo: `Ventas y pedidos (${pedidos.length})`,
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Fecha' },
+          { titulo: 'Cliente' },
+          { titulo: 'Origen' },
+          { titulo: 'Estado' },
+          { titulo: 'Pago' },
+          { titulo: 'Total USD', derecha: true, negrita: true },
+          { titulo: 'Saldo USD', derecha: true },
+        ],
+        filas: pedidos.map((p) => {
+          const cli = db.clientes.find((c) => c.id === p.id_cliente);
+          return [
+            p.codigo,
+            h.formatFechaHora(p.fecha),
+            cli?.nombre ?? '—',
+            p.origen,
+            p.estado.toUpperCase(),
+            p.estado_pago.replace('_', ' ').toUpperCase(),
+            h.formatUsd(p.total),
+            h.formatUsd(db.saldoUsd(p)),
+          ];
+        }),
+        totales:
+          pedidos.length > 0
+            ? ['TOTAL', '', '', '', '', '', h.formatUsd(totalUsd), h.formatUsd(totalSaldo)]
+            : [],
+      },
+    ],
+  });
+});
+
+gestionRouter.get('/pedidos/nuevo', (req, res) => {
+  const clienteSeleccionado = Number(req.query.cliente_id || 0) || null;
   res.render('gestion/pedidos/create', {
-    clientes: db.clientes,
+    clientes: [...db.clientes].sort((a, b) => b.id - a.id),
     productos: db.productosActivos(),
+    clienteSeleccionado,
   });
 });
 
@@ -243,25 +584,106 @@ gestionRouter.get('/pedidos/:id/comprobante', (req, res) => {
   });
 });
 
+gestionRouter.get('/pedidos/:id/excel', async (req, res) => {
+  const ped = db.pedidos.find((p) => !p.deletedAt && p.id === Number(req.params.id));
+  if (!ped) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
+    return;
+  }
+  const cliente = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const dets = db.detallesDePedido(ped.id);
+  const pagos = db.pagosDePedido(ped.id);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Productos',
+      titulo: `Venta / Pedido ${ped.codigo}`,
+      subtitulo: `Cliente: ${cliente.nombre} (${cliente.identificacion}) · Fecha: ${h.formatFechaHora(ped.fecha)}`,
+      filtros: [
+        ['Estado', `${ped.estado.toUpperCase()} · Pago: ${ped.estado_pago.replace('_', ' ').toUpperCase()}`],
+        ['Moneda / Impuesto', `${ped.moneda_pago} (${ped.tipo_impuesto} ${ped.porcentaje_impuesto}% = USD ${ped.impuesto.toFixed(2)})`],
+        ['Total Facturado', `USD ${ped.total.toFixed(2)} / Bs. ${ped.total_bs.toFixed(2)} · Abonado: USD ${db.abonadoUsd(ped).toFixed(2)}`],
+      ],
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Precio Unit. USD', formato: 'usd' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: dets.map((d) => [d.producto.codigo_fabrica, d.producto.nombre, d.cantidad, d.precio_unitario, d.subtotal]),
+      mostrarTotales: true,
+      tablaNombre: `Tabla_${ped.codigo}_Prod`,
+    },
+    1
+  );
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Pagos',
+      titulo: `Pagos del Pedido ${ped.codigo}`,
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Método', formato: 'texto' },
+        { header: 'Referencia', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Monto original', formato: 'entero' },
+        { header: 'Equiv. USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: pagos.map((p) => [
+        p.fecha_pago,
+        h.METODOS_PAGO[p.metodo]?.nombre || p.metodo,
+        p.referencia ?? '—',
+        p.moneda,
+        p.monto,
+        p.monto_usd,
+        p.estado.replace('_', ' ').toUpperCase(),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: `Tabla_${ped.codigo}_Pagos`,
+    },
+    2
+  );
+  await enviarExcel(res, `${ped.codigo}.xlsx`, wb);
+});
+
 // Clientes
+function safeGestionVolver(raw: unknown): string {
+  const s = String(raw || '').trim();
+  return s.startsWith('/gestion/') && !s.startsWith('//') ? s : '';
+}
+
 gestionRouter.get('/clientes', (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
-  const clientes = db.clientes.filter((c) => !q || c.nombre.toLowerCase().includes(q) || c.identificacion.toLowerCase().includes(q));
+  const clientes = [...db.clientes]
+    .sort((a, b) => b.id - a.id)
+    .filter((c) => !q || c.nombre.toLowerCase().includes(q) || c.identificacion.toLowerCase().includes(q));
   res.render('gestion/clientes/index', { clientes, q });
 });
 
-gestionRouter.get('/clientes/nuevo', (_req, res) => {
-  res.render('gestion/clientes/form', { cliente: null });
+gestionRouter.get('/clientes/nuevo', (req, res) => {
+  const volver = safeGestionVolver(req.query.volver);
+  res.render('gestion/clientes/form', { cliente: null, volver });
 });
 
 gestionRouter.post('/clientes', (req, res) => {
+  const volver = safeGestionVolver(req.body.volver);
   const parsed = parseClienteForm(req.body, false);
   if (parsed.errors || !parsed.datos) {
-    flashRedirect(req, res, '/gestion/clientes/nuevo', { old: req.body, errors: parsed.errors });
+    const dest = volver ? `/gestion/clientes/nuevo?volver=${encodeURIComponent(volver)}` : '/gestion/clientes/nuevo';
+    flashRedirect(req, res, dest, { old: req.body, errors: parsed.errors });
     return;
   }
   const cli = resolveOrCreateCliente(parsed.datos);
   db.registrarCambio(req.usuario!, 'Registro', 'Cliente', `${cli.identificacion} ${cli.nombre}`);
+  if (volver === '/gestion/pedidos/nuevo') {
+    flashRedirect(req, res, `/gestion/pedidos/nuevo?cliente_id=${cli.id}`, {
+      exito: `Cliente ${cli.nombre} guardado y seleccionado.`,
+    });
+    return;
+  }
   flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { exito: `Cliente ${cli.nombre} guardado.` });
 });
 
@@ -347,6 +769,195 @@ gestionRouter.get('/inventario', (req, res) => {
   res.render('gestion/inventario/index', { productos, todosProductos, movimientos, q, soloBajo });
 });
 
+function filtrarInventarioLista(query: Record<string, unknown>) {
+  const q = String(query.q || '').trim().toLowerCase();
+  const soloBajo = query.bajo_stock === '1';
+  const umbral = db.umbralStockBajo();
+  const productos = db.productos
+    .filter((p) => !p.deletedAt)
+    .filter((p) => !q || p.codigo_fabrica.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q))
+    .filter((p) => !soloBajo || p.stock <= umbral)
+    .sort((a, b) => a.stock - b.stock || a.nombre.localeCompare(b.nombre));
+  const ids = new Set(productos.map((p) => p.id));
+  const movimientos = [...db.movimientos]
+    .filter((m) => !q || ids.has(m.id_producto))
+    .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+  return { q, soloBajo, umbral, productos, movimientos };
+}
+
+gestionRouter.get('/inventario/exportar', async (req, res) => {
+  const { q, soloBajo, umbral, productos, movimientos } = filtrarInventarioLista(req.query);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Existencias',
+      titulo: 'Inventario Actual de Productos',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [
+        ['Filtro bajo stock', soloBajo ? `Sí (<= ${umbral})` : 'No'],
+        ['Búsqueda', q || 'Todos'],
+      ],
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Categoría', formato: 'texto' },
+        { header: 'Marca', formato: 'texto' },
+        { header: 'Stock físico', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Reservado', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Disponible', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Precio USD', formato: 'usd' },
+        { header: 'Valorización USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: productos.map((p) => {
+        const cat = db.categorias.find((c) => c.id === p.id_categoria)?.nombre ?? '—';
+        const reservado = db.reservadoDeProducto(p.id);
+        const disponible = db.disponibleDeProducto(p);
+        const est = p.stock === 0 ? 'Agotado' : p.stock <= umbral ? 'Bajo stock' : 'Disponible';
+        return [
+          p.codigo_fabrica,
+          p.nombre,
+          cat,
+          p.marca,
+          p.stock,
+          reservado,
+          disponible,
+          p.precio,
+          Math.round(p.stock * p.precio * 100) / 100,
+          est,
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Inventario_Existencias',
+    },
+    1
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Movimientos',
+      titulo: 'Movimientos de Inventario',
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Tipo', formato: 'texto' },
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Stock anterior', formato: 'entero' },
+        { header: 'Stock nuevo', formato: 'entero' },
+        { header: 'Responsable', formato: 'texto' },
+        { header: 'Motivo', formato: 'texto' },
+      ],
+      filas: movimientos.map((m) => {
+        const prod = db.productos.find((p) => p.id === m.id_producto);
+        const usr = m.id_usuario ? db.usuarios.find((u) => u.id === m.id_usuario)?.nombre ?? 'Sistema' : 'Sistema';
+        return [
+          m.fecha,
+          m.tipo.toUpperCase(),
+          prod?.codigo_fabrica ?? '—',
+          prod?.nombre ?? `#${m.id_producto}`,
+          m.cantidad,
+          m.stock_anterior,
+          m.stock_nuevo,
+          usr,
+          m.motivo,
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Inventario_Movimientos',
+    },
+    2
+  );
+
+  db.registrarCambio(req.usuario!, 'Exportación', 'Inventario', `Excel (${productos.length} productos)`);
+  await enviarExcel(res, `inventario-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/inventario/pdf', (req, res) => {
+  const { q, soloBajo, umbral, productos, movimientos } = filtrarInventarioLista(req.query);
+  const unidades = productos.reduce((s, p) => s + p.stock, 0);
+  const reservadas = productos.reduce((s, p) => s + db.reservadoDeProducto(p.id), 0);
+  const valorTotal = Math.round(productos.reduce((s, p) => s + p.stock * p.precio, 0) * 100) / 100;
+  const qs = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_stock: '1' } : {}) }).toString();
+  db.registrarCambio(req.usuario!, 'Exportación', 'Inventario', `PDF (${productos.length} productos)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Inventario de Mercancía',
+    categoriaDoc: 'Control de existencias · Almacén',
+    volverUrl: `/gestion/inventario${qs ? '?' + qs : ''}`,
+    excelUrl: `/gestion/inventario/exportar${qs ? '?' + qs : ''}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Umbral bajo stock', `${umbral} und.`],
+      ['Solo bajo/agotado', soloBajo ? 'Sí' : 'No'],
+      ['Búsqueda', q || 'Todos'],
+    ],
+    kpis: [
+      { etiqueta: 'Productos', valor: String(productos.length) },
+      { etiqueta: 'Stock físico', valor: String(unidades) },
+      { etiqueta: 'Reservado', valor: String(reservadas) },
+      { etiqueta: 'Valorización USD', valor: h.formatUsd(valorTotal), destacado: true },
+    ],
+    secciones: [
+      {
+        titulo: `Existencias actuales (${productos.length} productos)`,
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Producto' },
+          { titulo: 'Categoría' },
+          { titulo: 'Marca' },
+          { titulo: 'Estado' },
+          { titulo: 'Stock', derecha: true, negrita: true },
+          { titulo: 'Reservado', derecha: true },
+          { titulo: 'Valorización', derecha: true, negrita: true },
+        ],
+        filas: productos.map((p) => {
+          const cat = db.categorias.find((c) => c.id === p.id_categoria)?.nombre ?? '—';
+          const est = p.stock === 0 ? 'Agotado' : p.stock <= umbral ? 'Bajo stock' : 'Disponible';
+          return [
+            p.codigo_fabrica,
+            p.nombre,
+            cat,
+            p.marca,
+            est,
+            String(p.stock),
+            String(db.reservadoDeProducto(p.id)),
+            h.formatUsd(p.stock * p.precio),
+          ];
+        }),
+        totales:
+          productos.length > 0
+            ? ['TOTAL', '', '', '', '', String(unidades), String(reservadas), h.formatUsd(valorTotal)]
+            : [],
+      },
+      {
+        titulo: `Últimos movimientos registrados (${Math.min(30, movimientos.length)})`,
+        columnas: [
+          { titulo: 'Fecha' },
+          { titulo: 'Tipo' },
+          { titulo: 'Producto' },
+          { titulo: 'Cantidad', derecha: true, negrita: true },
+          { titulo: 'Stock', derecha: true },
+          { titulo: 'Motivo' },
+        ],
+        filas: movimientos.slice(0, 30).map((m) => {
+          const prod = db.productos.find((p) => p.id === m.id_producto);
+          return [
+            h.formatFechaHora(m.fecha),
+            m.tipo.toUpperCase(),
+            `${prod?.codigo_fabrica ?? '—'} · ${prod?.nombre ?? ''}`,
+            String(m.cantidad),
+            `${m.stock_anterior} → ${m.stock_nuevo}`,
+            m.motivo,
+          ];
+        }),
+      },
+    ],
+  });
+});
+
 gestionRouter.post('/inventario/movimientos', adminGuard, (req, res) => {
   const prod = db.productos.find((p) => p.id === Number(req.body.id_producto) && !p.deletedAt);
   if (!prod) {
@@ -390,6 +1001,111 @@ gestionRouter.get('/pagos', adminGuard, (req, res) => {
     .filter((p) => estado === 'todos' || p.estado === estado)
     .sort((a, b) => b.fecha_pago.getTime() - a.fecha_pago.getTime());
   res.render('gestion/pagos/index', { pagos, estado, conteos });
+});
+
+gestionRouter.get('/pagos/exportar', adminGuard, async (req, res) => {
+  const estado = String(req.query.estado || 'todos');
+  const pagos = db.pagos
+    .filter((p) => estado === 'todos' || p.estado === estado)
+    .sort((a, b) => b.fecha_pago.getTime() - a.fecha_pago.getTime());
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Pagos y cobros',
+      titulo: 'Registro de Pagos y Abonos',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [['Estado', estado.replace('_', ' ')]],
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Pedido', formato: 'texto' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Método', formato: 'texto' },
+        { header: 'Referencia', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Monto original', formato: 'entero' },
+        { header: 'Equivalente USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: pagos.map((p) => {
+        const ped = db.pedidos.find((x) => x.id === p.id_pedido);
+        const cli = ped ? db.clientes.find((c) => c.id === ped.id_cliente) : null;
+        return [
+          p.fecha_pago,
+          ped?.codigo ?? '—',
+          cli?.nombre ?? '—',
+          h.METODOS_PAGO[p.metodo]?.nombre || p.metodo,
+          p.referencia ?? '—',
+          p.moneda,
+          p.monto,
+          p.monto_usd,
+          p.estado.replace('_', ' ').toUpperCase(),
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Pagos',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Pagos', `Excel (${pagos.length} pagos)`);
+  await enviarExcel(res, `pagos-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/pagos/pdf', adminGuard, (req, res) => {
+  const estado = String(req.query.estado || 'todos');
+  const pagos = db.pagos
+    .filter((p) => estado === 'todos' || p.estado === estado)
+    .sort((a, b) => b.fecha_pago.getTime() - a.fecha_pago.getTime());
+  const totalUsd = Math.round(pagos.reduce((s, p) => s + p.monto_usd, 0) * 100) / 100;
+  const verifUsd = Math.round(pagos.filter((p) => p.estado === 'verificado').reduce((s, p) => s + p.monto_usd, 0) * 100) / 100;
+  db.registrarCambio(req.usuario!, 'Exportación', 'Pagos', `PDF (${pagos.length} pagos)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Registro de Pagos y Abonos',
+    categoriaDoc: 'Tesorería · Pagos',
+    volverUrl: `/gestion/pagos?estado=${encodeURIComponent(estado)}`,
+    excelUrl: `/gestion/pagos/exportar?estado=${encodeURIComponent(estado)}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Estado', estado.replace('_', ' ')],
+      ['Cantidad', String(pagos.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Pagos listados', valor: String(pagos.length) },
+      { etiqueta: 'Verificados USD', valor: h.formatUsd(verifUsd), destacado: true },
+      { etiqueta: 'Total listado USD', valor: h.formatUsd(totalUsd) },
+    ],
+    secciones: [
+      {
+        titulo: `Pagos (${pagos.length})`,
+        columnas: [
+          { titulo: 'Fecha' },
+          { titulo: 'Pedido', negrita: true },
+          { titulo: 'Cliente' },
+          { titulo: 'Método' },
+          { titulo: 'Referencia' },
+          { titulo: 'Estado' },
+          { titulo: 'Monto orig.', derecha: true },
+          { titulo: 'Equiv. USD', derecha: true, negrita: true },
+        ],
+        filas: pagos.map((p) => {
+          const ped = db.pedidos.find((x) => x.id === p.id_pedido);
+          const cli = ped ? db.clientes.find((c) => c.id === ped.id_cliente) : null;
+          return [
+            h.formatFechaHora(p.fecha_pago),
+            ped?.codigo ?? '—',
+            cli?.nombre ?? '—',
+            h.METODOS_PAGO[p.metodo]?.nombre || p.metodo,
+            p.referencia ?? '—',
+            p.estado.replace('_', ' ').toUpperCase(),
+            p.moneda === 'USD' ? h.formatUsd(p.monto) : h.formatBs(p.monto),
+            h.formatUsd(p.monto_usd),
+          ];
+        }),
+        totales: pagos.length > 0 ? ['TOTAL', '', '', '', '', '', '', h.formatUsd(totalUsd)] : [],
+      },
+    ],
+  });
 });
 
 gestionRouter.post('/pagos/:id/verificar', adminGuard, (req, res) => {
@@ -489,8 +1205,10 @@ gestionRouter.put('/clientes/:id/credito', adminGuard, (req, res) => {
 function buildFiltrosReporte(query: Record<string, unknown>) {
   const hoy = new Date();
   const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+  const tipoRaw = String(query.tipo || 'ventas');
+  const tipo = tipoRaw === 'inventario' ? ('inventario' as const) : tipoRaw === 'compras' ? ('compras' as const) : ('ventas' as const);
   return {
-    tipo: query.tipo === 'inventario' ? ('inventario' as const) : ('ventas' as const),
+    tipo,
     desde: String(query.desde || h.formatDateInput(inicioMes)),
     hasta: String(query.hasta || h.formatDateInput(hoy)),
     id_producto: query.id_producto ? Number(query.id_producto) : null,
@@ -499,10 +1217,45 @@ function buildFiltrosReporte(query: Record<string, unknown>) {
   };
 }
 
+function buildEtiquetasFiltros(filtros: ReturnType<typeof buildFiltrosReporte>) {
+  const prod = filtros.id_producto ? db.productos.find((p) => p.id === filtros.id_producto) : null;
+  const vend = filtros.id_vendedor ? db.usuarios.find((u) => u.id === filtros.id_vendedor) : null;
+  const cat = filtros.id_categoria ? db.categorias.find((c) => c.id === filtros.id_categoria) : null;
+  return {
+    producto: prod ? `${prod.codigo_fabrica} · ${prod.nombre}` : 'Todos',
+    vendedor: vend ? vend.nombre : 'Todos',
+    categoria: cat ? cat.nombre : 'Todas',
+  };
+}
+
+function buildReporteQueryString(filtros: ReturnType<typeof buildFiltrosReporte>, extra: Record<string, string> = {}) {
+  const params = new URLSearchParams({
+    tipo: filtros.tipo,
+    desde: filtros.desde,
+    hasta: filtros.hasta,
+    ...(filtros.id_producto ? { id_producto: String(filtros.id_producto) } : {}),
+    ...(filtros.id_vendedor ? { id_vendedor: String(filtros.id_vendedor) } : {}),
+    ...(filtros.id_categoria ? { id_categoria: String(filtros.id_categoria) } : {}),
+    ...extra,
+  });
+  return params.toString();
+}
+
+function generarDatosReportePorTipo(filtros: ReturnType<typeof buildFiltrosReporte>) {
+  if (filtros.tipo === 'inventario') return generarReporteInventario(filtros);
+  if (filtros.tipo === 'compras') return generarReporteCompras(filtros);
+  return generarReporteVentas(filtros);
+}
+
 gestionRouter.get('/reportes', adminGuard, (req, res) => {
   const filtros = buildFiltrosReporte(req.query);
-  const datos = filtros.tipo === 'inventario' ? generarReporteInventario(filtros) : generarReporteVentas(filtros);
-  const regCount = datos.tipo === 'ventas' ? datos.filas.length : datos.existencias.length;
+  const datos = generarDatosReportePorTipo(filtros);
+  const regCount =
+    datos.tipo === 'ventas'
+      ? datos.filas.length
+      : datos.tipo === 'compras'
+        ? datos.entradas.length + datos.comprasEnLinea.length
+        : datos.existencias.length;
   db.registrarReporte(req.usuario!, filtros.tipo, 'pantalla', filtros, regCount);
   db.registrarCambio(
     req.usuario!,
@@ -513,51 +1266,391 @@ gestionRouter.get('/reportes', adminGuard, (req, res) => {
 
   res.render('gestion/reportes/index', {
     filtros,
+    etiquetasFiltros: buildEtiquetasFiltros(filtros),
+    queryReportes: buildReporteQueryString(filtros),
     datos,
     productos: db.productos.filter((p) => !p.deletedAt),
+    vendedores: db.usuarios.filter((u) => db.esPersonal(u)),
+    categorias: db.categorias.filter((c) => !c.deletedAt),
   });
 });
 
-gestionRouter.get('/reportes/exportar', adminGuard, (req, res) => {
+gestionRouter.get('/reportes/pdf', adminGuard, (req, res) => {
   const filtros = buildFiltrosReporte(req.query);
-  const wb = XLSX.utils.book_new();
+  const datos = generarDatosReportePorTipo(filtros);
+  const regCount =
+    datos.tipo === 'ventas'
+      ? datos.filas.length
+      : datos.tipo === 'compras'
+        ? datos.entradas.length + datos.comprasEnLinea.length
+        : datos.existencias.length;
+  db.registrarReporte(req.usuario!, filtros.tipo, 'pdf', filtros, regCount);
+  db.registrarCambio(
+    req.usuario!,
+    'Exportación',
+    'Reporte',
+    `PDF/Impresión de ${filtros.tipo} (${filtros.desde} a ${filtros.hasta})`
+  );
+
+  res.render('gestion/reportes/documento', {
+    filtros,
+    etiquetasFiltros: buildEtiquetasFiltros(filtros),
+    queryReportes: buildReporteQueryString(filtros),
+    datos,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+  });
+});
+
+gestionRouter.get('/reportes/exportar', adminGuard, async (req, res) => {
+  const filtros = buildFiltrosReporte(req.query);
+  const etiquetas = buildEtiquetasFiltros(filtros);
+  const wb = crearLibroExcel();
+  const ahoraStr = h.formatFechaHora(new Date());
+  const filtrosTabla: Array<[string, string]> = [
+    ['Período', `${filtros.desde} al ${filtros.hasta}`],
+    ['Categoría', etiquetas.categoria],
+    ['Producto', etiquetas.producto],
+    [filtros.tipo === 'ventas' ? 'Vendedor' : 'Responsable', etiquetas.vendedor],
+    ['Generado por', `${req.usuario!.nombre} (${ahoraStr})`],
+  ];
 
   if (filtros.tipo === 'ventas') {
     const datos = generarReporteVentas(filtros);
     db.registrarReporte(req.usuario!, 'ventas', 'excel', filtros, datos.filas.length);
     db.registrarCambio(req.usuario!, 'Exportación', 'Reporte', `Excel de ventas (${filtros.desde} a ${filtros.hasta})`);
-    const rows = datos.filas.map((f) => ({
-      Fecha: h.formatFechaHora(f.fecha_confirmacion),
-      Pedido: f.pedido,
-      Cliente: f.cliente,
-      Vendedor: f.vendedor,
-      Codigo: f.codigo_fabrica,
-      Producto: f.producto,
-      Cantidad: f.cantidad,
-      'Precio USD': f.precio_unitario,
-      'Subtotal USD': f.subtotal,
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(wb, ws, 'Ventas');
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Resumen',
+        titulo: 'Reporte Completo de Ventas — Resumen',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Indicador', formato: 'texto' },
+          { header: 'Valor', formato: 'texto' },
+        ],
+        filas: [
+          ['Pedidos confirmados', datos.resumen.pedidos],
+          ['Unidades vendidas', datos.resumen.unidades],
+          ['Subtotal neto líneas (USD)', h.formatUsd(datos.resumen.monto_lineas)],
+          ['IVA recaudado (USD)', h.formatUsd(datos.resumen.facturado.iva)],
+          ['IGTF recaudado (USD)', h.formatUsd(datos.resumen.facturado.igtf)],
+          ['Total impuestos (USD)', h.formatUsd(datos.resumen.facturado.impuesto)],
+          ['Total facturado (USD)', h.formatUsd(datos.resumen.facturado.total)],
+          ['Total facturado (Bs.)', h.formatBs(datos.resumen.facturado.total_bs)],
+        ],
+        tablaNombre: 'Tabla_Ventas_Resumen',
+      },
+      1
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Detalle ventas',
+        titulo: 'Detalle Completo de Ventas',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Fecha', formato: 'fecha' },
+          { header: 'Pedido', formato: 'texto' },
+          { header: 'Cliente', formato: 'texto' },
+          { header: 'Vendedor', formato: 'texto' },
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Precio Unit. USD', formato: 'usd' },
+          { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.filas.map((f) => [
+          f.fecha_confirmacion,
+          f.pedido,
+          f.cliente,
+          f.vendedor,
+          f.codigo_fabrica,
+          f.producto,
+          f.cantidad,
+          f.precio_unitario,
+          f.subtotal,
+        ]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Ventas_Detalle',
+      },
+      2
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Por vendedor',
+        titulo: 'Ventas por Vendedor',
+        columnas: [
+          { header: 'Vendedor', formato: 'texto' },
+          { header: 'Pedidos confirmados', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Total vendido USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.resumen.por_vendedor.map((v) => [v.nombre, v.pedidos, v.total_vendido]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Ventas_Vendedor',
+      },
+      3
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Más vendidos',
+        titulo: 'Productos Más Vendidos del Período',
+        columnas: [
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Unidades vendidas', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Monto USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.resumen.mas_vendidos.map((m) => [m.codigo_fabrica, m.nombre, m.unidades, m.monto]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Ventas_Top',
+      },
+      4
+    );
+  } else if (filtros.tipo === 'compras') {
+    const datos = generarReporteCompras(filtros);
+    db.registrarReporte(req.usuario!, 'compras', 'excel', filtros, datos.entradas.length + datos.comprasEnLinea.length);
+    db.registrarCambio(req.usuario!, 'Exportación', 'Reporte', `Excel de compras (${filtros.desde} a ${filtros.hasta})`);
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Resumen',
+        titulo: 'Reporte Completo de Compras — Resumen',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Indicador', formato: 'texto' },
+          { header: 'Valor', formato: 'texto' },
+        ],
+        filas: [
+          ['Recepciones / entradas de mercancía', datos.resumen.recepciones],
+          ['Unidades ingresadas al inventario', datos.resumen.unidades_ingresadas],
+          ['Valor estimado de reposición (USD)', h.formatUsd(datos.resumen.valor_entradas_usd)],
+          ['Compras realizadas en línea (portal)', datos.resumen.compras_linea],
+          ['Total comprado en línea (USD)', h.formatUsd(datos.resumen.total_linea_usd)],
+          ['Total comprado en línea (Bs.)', h.formatBs(datos.resumen.total_linea_bs)],
+          ['Cobrado / verificado en línea (USD)', h.formatUsd(datos.resumen.cobrado_linea_usd)],
+        ],
+        tablaNombre: 'Tabla_Compras_Resumen',
+      },
+      1
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Entradas mercancía',
+        titulo: 'Entradas y Recepciones de Mercancía al Inventario',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Fecha', formato: 'fecha' },
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Categoría', formato: 'texto' },
+          { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Stock anterior', formato: 'entero' },
+          { header: 'Stock nuevo', formato: 'entero' },
+          { header: 'Precio Ref. USD', formato: 'usd' },
+          { header: 'Valor estimado USD', formato: 'usd', totalsRowFunction: 'sum' },
+          { header: 'Responsable', formato: 'texto' },
+          { header: 'Motivo / Factura', formato: 'texto' },
+        ],
+        filas: datos.entradas.map((e) => [
+          e.fecha,
+          e.codigo_fabrica,
+          e.producto,
+          e.categoria,
+          e.cantidad,
+          e.stock_anterior,
+          e.stock_nuevo,
+          e.precio_ref,
+          e.valor_estimado,
+          e.responsable,
+          e.motivo,
+        ]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Compras_Entradas',
+      },
+      2
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Compras en línea',
+        titulo: 'Compras Realizadas por Clientes en el Portal',
+        columnas: [
+          { header: 'Fecha', formato: 'fecha' },
+          { header: 'Pedido', formato: 'texto' },
+          { header: 'Cliente', formato: 'texto' },
+          { header: 'Identificación', formato: 'texto' },
+          { header: 'Piezas', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Moneda', formato: 'texto' },
+          { header: 'Estado', formato: 'texto' },
+          { header: 'Pago', formato: 'texto' },
+          { header: 'Abonado USD', formato: 'usd', totalsRowFunction: 'sum' },
+          { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+          { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.comprasEnLinea.map((c) => [
+          c.fecha,
+          c.codigo,
+          c.cliente,
+          c.identificacion,
+          c.items,
+          c.moneda,
+          c.estado.toUpperCase(),
+          c.estado_pago.replace('_', ' ').toUpperCase(),
+          c.abonado_usd,
+          c.total_usd,
+          c.total_bs,
+        ]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Compras_Portal',
+      },
+      3
+    );
   } else {
     const datos = generarReporteInventario(filtros);
     db.registrarReporte(req.usuario!, 'inventario', 'excel', filtros, datos.existencias.length);
     db.registrarCambio(req.usuario!, 'Exportación', 'Reporte', `Excel de inventario (${filtros.desde} a ${filtros.hasta})`);
-    const ws1 = XLSX.utils.json_to_sheet(
-      datos.existencias.map((p) => ({
-        Codigo: p.codigo_fabrica,
-        Producto: p.nombre,
-        Marca: p.marca,
-        Stock: p.stock,
-        'Precio USD': p.precio,
-        'Valorizacion USD': Math.round(p.stock * p.precio * 100) / 100,
-      }))
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Resumen',
+        titulo: 'Reporte Completo de Inventario — Resumen',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Indicador', formato: 'texto' },
+          { header: 'Valor', formato: 'texto' },
+        ],
+        filas: [
+          ['Productos activos', datos.resumen.productos],
+          ['Unidades totales en stock', datos.resumen.unidades],
+          ['Valorización total (USD)', h.formatUsd(datos.resumen.valor_venta)],
+          [`Productos con bajo stock (<= ${datos.umbral})`, datos.resumen.bajo],
+          ['Productos agotados', datos.resumen.agotados],
+          ['Movimientos en el período', datos.resumen.movimientos],
+          ['Entradas (unidades)', datos.resumen.entradas],
+          ['Salidas (unidades)', datos.resumen.salidas],
+          ['Ajuste neto (unidades)', datos.resumen.ajuste_neto],
+          ['Productos de baja rotación', datos.resumen.baja_rotacion.length],
+        ],
+        tablaNombre: 'Tabla_Inv_Resumen',
+      },
+      1
     );
-    XLSX.utils.book_append_sheet(wb, ws1, 'Existencias');
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Existencias',
+        titulo: 'Existencias Actuales de Inventario',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Categoría', formato: 'texto' },
+          { header: 'Marca', formato: 'texto' },
+          { header: 'Estado', formato: 'texto' },
+          { header: 'Stock', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Precio USD', formato: 'usd' },
+          { header: 'Valorización USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.existencias.map((p) => {
+          const cat = db.categorias.find((c) => c.id === p.id_categoria)?.nombre ?? '—';
+          const estado = p.stock === 0 ? 'Agotado' : p.stock <= datos.umbral ? 'Bajo stock' : 'Disponible';
+          return [
+            p.codigo_fabrica,
+            p.nombre,
+            cat,
+            p.marca,
+            estado,
+            p.stock,
+            p.precio,
+            Math.round(p.stock * p.precio * 100) / 100,
+          ];
+        }),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Inv_Existencias',
+      },
+      2
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Movimientos',
+        titulo: 'Movimientos de Inventario del Período',
+        columnas: [
+          { header: 'Fecha', formato: 'fecha' },
+          { header: 'Tipo', formato: 'texto' },
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Cantidad', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Stock anterior', formato: 'entero' },
+          { header: 'Stock nuevo', formato: 'entero' },
+          { header: 'Responsable', formato: 'texto' },
+          { header: 'Motivo', formato: 'texto' },
+        ],
+        filas: datos.movimientos.map((m) => {
+          const prod = db.productos.find((p) => p.id === m.id_producto);
+          const usr = m.id_usuario ? db.usuarios.find((u) => u.id === m.id_usuario)?.nombre ?? 'Sistema' : 'Sistema';
+          return [
+            m.fecha,
+            m.tipo.charAt(0).toUpperCase() + m.tipo.slice(1),
+            prod?.codigo_fabrica ?? '—',
+            prod?.nombre ?? `#${m.id_producto}`,
+            m.cantidad,
+            m.stock_anterior,
+            m.stock_nuevo,
+            usr,
+            m.motivo,
+          ];
+        }),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Inv_Movimientos',
+      },
+      3
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Baja rotación',
+        titulo: 'Productos de Baja Rotación en el Período',
+        columnas: [
+          { header: 'Código', formato: 'texto' },
+          { header: 'Producto', formato: 'texto' },
+          { header: 'Categoría', formato: 'texto' },
+          { header: 'Stock actual', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Precio USD', formato: 'usd' },
+          { header: 'Valor inmovilizado USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.resumen.baja_rotacion.map((p) => {
+          const cat = db.categorias.find((c) => c.id === p.id_categoria)?.nombre ?? '—';
+          return [
+            p.codigo_fabrica,
+            p.nombre,
+            cat,
+            p.stock,
+            p.precio,
+            Math.round(p.stock * p.precio * 100) / 100,
+          ];
+        }),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Inv_BajaRot',
+      },
+      4
+    );
   }
 
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
-  res.setHeader('Content-Disposition', `attachment; filename="reporte-${filtros.tipo}-${filtros.hasta}.xlsx"`);
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.send(buf);
+  await enviarExcel(res, `reporte-${filtros.tipo}-${filtros.hasta}.xlsx`, wb);
 });

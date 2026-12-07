@@ -1,5 +1,7 @@
 import express from 'express';
 import session from 'express-session';
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { attachContext } from './src/middleware/context.ts';
 import { publicRouter } from './src/routes/public.ts';
@@ -12,6 +14,11 @@ import { sincronizarTasaBcv } from './src/services/bcv.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+
+const buildCssPath = path.resolve(process.cwd(), 'public/build/app.css');
+if (!fs.existsSync(buildCssPath)) {
+  execSync('npx vite build', { stdio: 'inherit' });
+}
 
 app.set('view engine', 'ejs');
 app.set('views', path.resolve(process.cwd(), 'views'));
@@ -90,6 +97,11 @@ app.use((req, res, next) => {
 });
 
 app.use(attachContext);
+
+app.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  next();
+});
 
 app.use('/', publicRouter);
 app.use('/', authRouter);

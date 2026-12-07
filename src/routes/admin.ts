@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
+import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
   flashRedirect,
   parseTelefonoOpcional,
@@ -431,7 +432,7 @@ adminRouter.get('/registro-de-cambios', directivoGuard, (req, res) => {
   });
 });
 
-adminRouter.get('/registro-de-cambios/exportar', directivoGuard, (req, res) => {
+adminRouter.get('/registro-de-cambios/exportar', directivoGuard, async (req, res) => {
   const { filtros, filtrados } = filtrarRegistros(req.query);
   db.registrarCambio(
     req.usuario!,
@@ -439,21 +440,73 @@ adminRouter.get('/registro-de-cambios/exportar', directivoGuard, (req, res) => {
     'Registro de cambios',
     `Excel con ${filtrados.length} eventos`
   );
-  const wb = XLSX.utils.book_new();
-  const rows = filtrados.map((r) => ({
-    Fecha: h.formatFechaHora(r.fecha),
-    Usuario: r.usuario_nombre,
-    Accion: r.accion,
-    Entidad: r.entidad,
-    Detalle: r.detalle,
-  }));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  XLSX.utils.book_append_sheet(wb, ws, 'Bitacora');
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Bitacora',
+      titulo: 'Registro de Cambios y Auditoría',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [
+        ['Usuario', filtros.usuario || 'Todos'],
+        ['Acción', filtros.accion || 'Todas'],
+        ['Módulo', filtros.entidad || 'Todos'],
+        ['Búsqueda', filtros.q || 'Todas'],
+      ],
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Usuario', formato: 'texto' },
+        { header: 'Acción', formato: 'texto' },
+        { header: 'Módulo / Entidad', formato: 'texto' },
+        { header: 'Detalle', formato: 'texto' },
+      ],
+      filas: filtrados.map((r) => [r.fecha, r.usuario_nombre, r.accion, r.entidad, r.detalle]),
+      tablaNombre: 'Tabla_Bitacora_Sistema',
+    },
+    1
+  );
   const tag = filtros.hasta || h.formatDateInput(new Date());
-  res.setHeader('Content-Disposition', `attachment; filename="registro-de-cambios-${tag}.xlsx"`);
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.send(buf);
+  await enviarExcel(res, `registro-de-cambios-${tag}.xlsx`, wb);
+});
+
+adminRouter.get('/registro-de-cambios/pdf', directivoGuard, (req, res) => {
+  const { filtros, filtrados } = filtrarRegistros(req.query);
+  const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => Boolean(v))).toString();
+  db.registrarCambio(req.usuario!, 'Exportación', 'Registro de cambios', `PDF con ${filtrados.length} eventos`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Registro de Cambios y Auditoría',
+    categoriaDoc: 'Dirección · Bitácora del sistema',
+    volverUrl: `/admin/registro-de-cambios${qs ? '?' + qs : ''}`,
+    excelUrl: `/admin/registro-de-cambios/exportar${qs ? '?' + qs : ''}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Usuario', filtros.usuario || 'Todos'],
+      ['Acción', filtros.accion || 'Todas'],
+      ['Módulo', filtros.entidad || 'Todos'],
+      ['Eventos', String(filtrados.length)],
+    ],
+    kpis: [{ etiqueta: 'Eventos registrados', valor: String(filtrados.length), destacado: true }],
+    secciones: [
+      {
+        titulo: `Eventos de auditoría (${filtrados.length})`,
+        columnas: [
+          { titulo: 'Fecha' },
+          { titulo: 'Usuario' },
+          { titulo: 'Acción', negrita: true },
+          { titulo: 'Entidad' },
+          { titulo: 'Detalle' },
+        ],
+        filas: filtrados.map((r) => [
+          h.formatFechaHora(r.fecha),
+          r.usuario_nombre,
+          r.accion,
+          r.entidad,
+          r.detalle,
+        ]),
+      },
+    ],
+  });
 });
 
 adminRouter.get('/respaldos', directivoGuard, (_req, res) => {

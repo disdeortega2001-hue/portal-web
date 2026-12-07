@@ -1,7 +1,11 @@
 <%- include('../../partials/layout-top', { titulo: 'Pagos' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Pagos',
-    subtituloHtml: 'Pagos reportados por el portal y cobros registrados en mostrador.'
+    subtituloHtml: 'Pagos reportados por el portal y cobros registrados en mostrador.',
+    accionesHtml: `
+      <a href="/gestion/pagos/exportar?estado=${encodeURIComponent(estado)}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/pagos/pdf?estado=${encodeURIComponent(estado)}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+    `
 }) %>
 
 <%- include('../../partials/pestanas', {
@@ -41,7 +45,7 @@
                                     </form>
                                 </div>
                             <% } else if (p.comprobante) { %>
-                                <a href="/<%= p.comprobante %>" target="_blank" class="enlace text-sm">Ver adjunto</a>
+                                <a href="/<%= p.comprobante %>" target="_blank" rel="noopener" class="enlace text-sm">Ver adjunto</a>
                             <% } else { %>—<% } %>
                         </td>
                     </tr>

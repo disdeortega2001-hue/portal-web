@@ -4,7 +4,10 @@
     volverTexto: 'Cotizaciones',
     titulo: cotizacion.codigo,
     subtituloHtml: `<span class="estado estado-${cotizacion.estado}">${cotizacion.estado}</span> · <span class="cifra">${h.formatFechaHora(cotizacion.fecha)}</span>`,
-    accionesHtml: `<a href="/cotizaciones/${cotizacion.id}/pdf" target="_blank" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>`
+    accionesHtml: `
+      <a href="/gestion/cotizaciones/${cotizacion.id}/excel" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel</a>
+      <a href="/cotizaciones/${cotizacion.id}/pdf" target="_blank" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+    `
 }) %>
 
 <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">

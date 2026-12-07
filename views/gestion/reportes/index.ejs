@@ -1,18 +1,19 @@
 <%- include('../../partials/layout-top', { titulo: 'Reportes' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Reportes',
-    subtituloHtml: 'Genera análisis de ventas o inventario en pantalla y expórtalos a Excel o PDF.',
+    subtituloHtml: 'Genera análisis completos de ventas o inventario y expórtalos a Excel o PDF.',
     accionesHtml: `
-      <a href="/gestion/reportes/exportar?tipo=${filtros.tipo}&formato=excel&desde=${filtros.desde}&hasta=${filtros.hasta}&id_producto=${filtros.id_producto || ''}&id_vendedor=${filtros.id_vendedor || ''}&id_categoria=${filtros.id_categoria || ''}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
-      <button type="button" onclick="window.print()" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</button>
+      <a href="/gestion/reportes/exportar?${queryReportes}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/reportes/pdf?${queryReportes}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
-<form method="GET" action="/gestion/reportes" class="lobulo mb-6 grid gap-4 p-5 sm:grid-cols-5 items-end">
+<form method="GET" action="/gestion/reportes" class="no-imprimir lobulo mb-6 grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-6 items-end">
     <div>
         <label for="tipo" class="etiqueta">Tipo</label>
         <select id="tipo" name="tipo" class="campo" onchange="this.form.submit()">
             <option value="ventas" <%= filtros.tipo === 'ventas' ? 'selected' : '' %>>Ventas</option>
+            <option value="compras" <%= filtros.tipo === 'compras' ? 'selected' : '' %>>Compras (Entradas y en línea)</option>
             <option value="inventario" <%= filtros.tipo === 'inventario' ? 'selected' : '' %>>Inventario</option>
         </select>
     </div>
@@ -25,24 +26,85 @@
         <input type="date" id="hasta" name="hasta" value="<%= filtros.hasta %>" class="campo cifra">
     </div>
     <div>
+        <label for="id_categoria" class="etiqueta">Categoría</label>
+        <select id="id_categoria" name="id_categoria" class="campo">
+            <option value="">Todas</option>
+            <% for (const c of categorias) { %><option value="<%= c.id %>" <%= Number(filtros.id_categoria) === c.id ? 'selected' : '' %>><%= c.nombre %></option><% } %>
+        </select>
+    </div>
+    <div>
         <label for="id_producto" class="etiqueta">Producto</label>
         <select id="id_producto" name="id_producto" class="campo">
             <option value="">Todos</option>
             <% for (const p of productos) { %><option value="<%= p.id %>" <%= Number(filtros.id_producto) === p.id ? 'selected' : '' %>><%= p.codigo_fabrica %> · <%= p.nombre %></option><% } %>
         </select>
     </div>
-    <button class="btn btn-sol">Generar reporte</button>
+    <div>
+        <label for="id_vendedor" class="etiqueta"><%= filtros.tipo === 'ventas' ? 'Vendedor' : 'Responsable' %></label>
+        <select id="id_vendedor" name="id_vendedor" class="campo">
+            <option value="">Todos</option>
+            <% for (const v of vendedores) { %><option value="<%= v.id %>" <%= Number(filtros.id_vendedor) === v.id ? 'selected' : '' %>><%= v.nombre %></option><% } %>
+        </select>
+    </div>
+    <div class="sm:col-span-2 lg:col-span-6 flex flex-wrap justify-between items-center gap-3 pt-1">
+        <p class="apoyo text-sm">Al exportar en Excel o PDF se incluyen todos los resúmenes, totales y desgloses del período.</p>
+        <button class="btn btn-sol">Generar reporte</button>
+    </div>
 </form>
 
 <% if (datos.tipo === 'ventas') { %>
-    <div class="grid gap-4 sm:grid-cols-4 mb-6">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 mb-6">
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Pedidos confirmados</p><p class="titular text-2xl cifra"><%= datos.resumen.pedidos %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Unidades vendidas</p><p class="titular text-2xl cifra"><%= datos.resumen.unidades %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">IVA + IGTF</p><p class="titular text-lg cifra"><%= h.formatUsd(datos.resumen.facturado.iva) %> / <%= h.formatUsd(datos.resumen.facturado.igtf) %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Facturado USD</p><p class="titular text-2xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.facturado.total) %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Facturado Bs.</p><p class="titular text-2xl cifra"><%= h.formatBs(datos.resumen.facturado.total_bs) %></p></div>
     </div>
 
+    <div class="grid gap-6 lg:grid-cols-2 mb-6">
+        <div class="lobulo overflow-hidden">
+            <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Ventas por vendedor</h2></div>
+            <table class="tabla">
+                <thead><tr><th>Vendedor</th><th class="text-right">Pedidos</th><th class="text-right">Total USD</th></tr></thead>
+                <tbody>
+                    <% if (datos.resumen.por_vendedor.length === 0) { %>
+                        <tr><td colspan="3" class="apoyo py-6 text-center">Sin ventas por vendedor en este período.</td></tr>
+                    <% } else { %>
+                        <% for (const v of datos.resumen.por_vendedor) { %>
+                            <tr>
+                                <td class="font-semibold"><%= v.nombre %></td>
+                                <td class="text-right cifra"><%= v.pedidos %></td>
+                                <td class="text-right font-bold cifra"><%= h.formatUsd(v.total_vendido) %></td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="lobulo overflow-hidden">
+            <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Más vendidos del período</h2></div>
+            <table class="tabla">
+                <thead><tr><th>Producto</th><th class="text-right">Unidades</th><th class="text-right">Monto USD</th></tr></thead>
+                <tbody>
+                    <% if (datos.resumen.mas_vendidos.length === 0) { %>
+                        <tr><td colspan="3" class="apoyo py-6 text-center">Sin productos vendidos en este período.</td></tr>
+                    <% } else { %>
+                        <% for (const m of datos.resumen.mas_vendidos) { %>
+                            <tr>
+                                <td><span class="codigo"><%= m.codigo_fabrica %></span> <%= m.nombre %></td>
+                                <td class="text-right cifra"><%= m.unidades %></td>
+                                <td class="text-right font-bold cifra"><%= h.formatUsd(m.monto) %></td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <div class="lobulo overflow-hidden">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Detalle de ventas</h2></div>
         <table class="tabla">
             <thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Producto</th><th class="text-right">Cant.</th><th class="text-right">Subtotal</th></tr></thead>
             <tbody>
@@ -60,34 +122,178 @@
                             <td class="text-right font-bold cifra"><%= h.formatUsd(f.subtotal) %></td>
                         </tr>
                     <% } %>
+                    <tr class="bg-agua/60 font-bold">
+                        <td colspan="5" class="text-right uppercase text-xs">Totales del detalle</td>
+                        <td class="text-right cifra"><%= datos.resumen.unidades %></td>
+                        <td class="text-right text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.monto_lineas) %></td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+<% } else if (datos.tipo === 'compras') { %>
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-6 mb-6">
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Recepciones / Entradas</p><p class="titular text-2xl cifra"><%= datos.resumen.recepciones %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Unidades ingresadas</p><p class="titular text-2xl text-sabana cifra">+<%= datos.resumen.unidades_ingresadas %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Valor reposición est.</p><p class="titular text-xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_entradas_usd) %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Compras en línea</p><p class="titular text-2xl cifra"><%= datos.resumen.compras_linea %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Total en línea USD</p><p class="titular text-xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.total_linea_usd) %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Cobrado en línea USD</p><p class="titular text-xl cifra"><%= h.formatUsd(datos.resumen.cobrado_linea_usd) %></p></div>
+    </div>
+
+    <div class="lobulo overflow-hidden mb-6">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Entradas y compras de mercancía al inventario (<%= datos.entradas.length %>)</h2></div>
+        <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Código</th><th>Producto</th><th>Categoría</th><th class="text-right">Cant.</th><th class="text-right">Stock</th><th class="text-right">Valor est.</th><th>Responsable</th><th>Motivo / Factura</th></tr></thead>
+            <tbody>
+                <% if (datos.entradas.length === 0) { %>
+                    <tr><td colspan="9" class="apoyo py-8 text-center">No hay entradas de mercancía en ese rango.</td></tr>
+                <% } else { %>
+                    <% for (const e of datos.entradas) { %>
+                        <tr>
+                            <td class="cifra"><%= h.formatFechaHora(e.fecha) %></td>
+                            <td class="codigo"><%= e.codigo_fabrica %></td>
+                            <td><%= e.producto %></td>
+                            <td><%= e.categoria %></td>
+                            <td class="text-right font-bold text-sabana cifra">+<%= e.cantidad %></td>
+                            <td class="text-right cifra"><%= e.stock_anterior %> → <%= e.stock_nuevo %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(e.valor_estimado) %></td>
+                            <td><%= e.responsable %></td>
+                            <td class="text-sm text-tinta-suave"><%= e.motivo %></td>
+                        </tr>
+                    <% } %>
+                    <tr class="bg-agua/60 font-bold">
+                        <td colspan="4" class="text-right uppercase text-xs">Totales de ingresos</td>
+                        <td class="text-right cifra"><%= datos.resumen.unidades_ingresadas %></td>
+                        <td></td>
+                        <td class="text-right text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_entradas_usd) %></td>
+                        <td colspan="2"></td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="lobulo overflow-hidden">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Compras realizadas por clientes en el portal (<%= datos.comprasEnLinea.length %>)</h2></div>
+        <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th class="text-right">Piezas</th><th>Estado</th><th>Pago</th><th class="text-right">Abonado USD</th><th class="text-right">Total USD</th></tr></thead>
+            <tbody>
+                <% if (datos.comprasEnLinea.length === 0) { %>
+                    <tr><td colspan="8" class="apoyo py-8 text-center">No hay compras en línea registradas en ese rango.</td></tr>
+                <% } else { %>
+                    <% for (const c of datos.comprasEnLinea) { %>
+                        <tr>
+                            <td class="cifra"><%= h.formatFechaHora(c.fecha) %></td>
+                            <td class="codigo"><%= c.codigo %></td>
+                            <td><div><%= c.cliente %></div><div class="apoyo text-xs cifra"><%= c.identificacion %></div></td>
+                            <td class="text-right cifra"><%= c.items %></td>
+                            <td><span class="estado estado-<%= c.estado %>"><%= c.estado %></span></td>
+                            <td><span class="estado estado-<%= c.estado_pago %>"><%= c.estado_pago.replace('_', ' ') %></span></td>
+                            <td class="text-right cifra"><%= h.formatUsd(c.abonado_usd) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(c.total_usd) %></td>
+                        </tr>
+                    <% } %>
+                    <tr class="bg-agua/60 font-bold">
+                        <td colspan="6" class="text-right uppercase text-xs">Totales compras en línea</td>
+                        <td class="text-right cifra"><%= h.formatUsd(datos.resumen.cobrado_linea_usd) %></td>
+                        <td class="text-right text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.total_linea_usd) %></td>
+                    </tr>
                 <% } %>
             </tbody>
         </table>
     </div>
 <% } else { %>
-    <div class="grid gap-4 sm:grid-cols-4 mb-6">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Productos activos</p><p class="titular text-2xl cifra"><%= datos.resumen.productos %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Unidades totales</p><p class="titular text-2xl cifra"><%= datos.resumen.unidades %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Valor en catálogo</p><p class="titular text-2xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_venta) %></p></div>
         <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Bajo / Agotados</p><p class="titular text-2xl cifra"><%= datos.resumen.bajo %> / <%= datos.resumen.agotados %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Movimientos</p><p class="titular text-2xl cifra"><%= datos.resumen.movimientos %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Entradas</p><p class="titular text-2xl text-sabana cifra">+<%= datos.resumen.entradas %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Salidas</p><p class="titular text-2xl text-coral-tinta cifra">-<%= datos.resumen.salidas %></p></div>
+        <div class="lobulo p-4"><p class="text-xs font-bold text-tinta-suave">Baja rotación</p><p class="titular text-2xl cifra"><%= datos.resumen.baja_rotacion.length %></p></div>
     </div>
 
-    <div class="lobulo overflow-hidden">
+    <div class="lobulo overflow-hidden mb-6">
+        <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Existencias actuales</h2></div>
         <table class="tabla">
-            <thead><tr><th>Código</th><th>Producto</th><th>Marca</th><th class="text-right">Stock</th><th class="text-right">Precio USD</th><th class="text-right">Valorización</th></tr></thead>
+            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Marca</th><th>Estado</th><th class="text-right">Stock</th><th class="text-right">Precio USD</th><th class="text-right">Valorización</th></tr></thead>
             <tbody>
-                <% for (const p of datos.existencias) { %>
-                    <tr>
-                        <td class="codigo"><%= p.codigo_fabrica %></td>
-                        <td><%= p.nombre %></td>
-                        <td><%= p.marca %></td>
-                        <td class="text-right font-bold cifra"><%= p.stock %></td>
-                        <td class="text-right cifra"><%= h.formatUsd(p.precio) %></td>
-                        <td class="text-right font-bold cifra"><%= h.formatUsd(p.stock * p.precio) %></td>
+                <% if (datos.existencias.length === 0) { %>
+                    <tr><td colspan="8" class="apoyo py-8 text-center">No se encontraron productos para esos filtros.</td></tr>
+                <% } else { %>
+                    <% for (const p of datos.existencias) { %>
+                        <% const cat = db.categorias.find(c => c.id === p.id_categoria)?.nombre ?? '—'; %>
+                        <% const est = p.stock === 0 ? 'Agotado' : (p.stock <= datos.umbral ? 'Bajo stock' : 'Disponible'); %>
+                        <tr>
+                            <td class="codigo"><%= p.codigo_fabrica %></td>
+                            <td><%= p.nombre %></td>
+                            <td><%= cat %></td>
+                            <td><%= p.marca %></td>
+                            <td><%= est %></td>
+                            <td class="text-right font-bold cifra"><%= p.stock %></td>
+                            <td class="text-right cifra"><%= h.formatUsd(p.precio) %></td>
+                            <td class="text-right font-bold cifra"><%= h.formatUsd(p.stock * p.precio) %></td>
+                        </tr>
+                    <% } %>
+                    <tr class="bg-agua/60 font-bold">
+                        <td colspan="5" class="text-right uppercase text-xs">Totales de inventario</td>
+                        <td class="text-right cifra"><%= datos.resumen.unidades %></td>
+                        <td></td>
+                        <td class="text-right text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_venta) %></td>
                     </tr>
                 <% } %>
             </tbody>
         </table>
+    </div>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+        <div class="lobulo overflow-hidden">
+            <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Movimientos del período (<%= datos.movimientos.length %>)</h2></div>
+            <table class="tabla">
+                <thead><tr><th>Fecha</th><th>Tipo</th><th>Producto</th><th class="text-right">Cant.</th><th class="text-right">Stock</th><th>Responsable</th></tr></thead>
+                <tbody>
+                    <% if (datos.movimientos.length === 0) { %>
+                        <tr><td colspan="6" class="apoyo py-6 text-center">Sin movimientos en el período.</td></tr>
+                    <% } else { %>
+                        <% for (const m of datos.movimientos) { %>
+                            <% const prod = db.productos.find(p => p.id === m.id_producto); %>
+                            <% const usr = m.id_usuario ? (db.usuarios.find(u => u.id === m.id_usuario)?.nombre ?? 'Sistema') : 'Sistema'; %>
+                            <tr>
+                                <td class="cifra"><%= h.formatFechaHora(m.fecha) %></td>
+                                <td class="capitalize"><%= m.tipo %></td>
+                                <td><span class="codigo"><%= prod?.codigo_fabrica ?? '—' %></span> <%= prod?.nombre ?? '' %></td>
+                                <td class="text-right font-bold cifra"><%= m.cantidad %></td>
+                                <td class="text-right cifra"><%= m.stock_anterior %> → <%= m.stock_nuevo %></td>
+                                <td><%= usr %></td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="lobulo overflow-hidden">
+            <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Baja rotación en el período (<%= datos.resumen.baja_rotacion.length %>)</h2></div>
+            <table class="tabla">
+                <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Stock</th><th class="text-right">Valorización</th></tr></thead>
+                <tbody>
+                    <% if (datos.resumen.baja_rotacion.length === 0) { %>
+                        <tr><td colspan="4" class="apoyo py-6 text-center">Todos los productos con stock registraron ventas.</td></tr>
+                    <% } else { %>
+                        <% for (const p of datos.resumen.baja_rotacion) { %>
+                            <tr>
+                                <td class="codigo"><%= p.codigo_fabrica %></td>
+                                <td><%= p.nombre %></td>
+                                <td class="text-right cifra"><%= p.stock %></td>
+                                <td class="text-right font-bold cifra"><%= h.formatUsd(p.stock * p.precio) %></td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
     </div>
 <% } %>
 

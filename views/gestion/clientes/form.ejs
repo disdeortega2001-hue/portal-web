@@ -2,15 +2,19 @@
 const esNuevo = !cliente;
 const [tipoId, numId] = cliente ? cliente.identificacion.split('-', 2) : ['V', ''];
 const idResto = cliente ? cliente.identificacion.replace(/^[VEJGP]-?/i, '') : '';
+const volverDestino = (typeof volver !== 'undefined' && volver) ? volver : (esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}`);
 %>
 <%- include('../../partials/layout-top', { titulo: esNuevo ? 'Nuevo cliente' : 'Editar cliente' }) %>
 <%- include('../../partials/encabezado', {
-    volver: esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}`,
-    volverTexto: 'Volver',
+    volver: volverDestino,
+    volverTexto: (typeof volver !== 'undefined' && volver === '/gestion/pedidos/nuevo') ? 'Nueva venta' : 'Volver',
     titulo: esNuevo ? 'Nuevo cliente' : `Editar: ${cliente.nombre}`
 }) %>
 
 <form method="POST" action="<%= esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}?_method=PUT` %>" class="lobulo needs-validation max-w-2xl space-y-5 p-6 sm:p-8" novalidate>
+    <% if (esNuevo && typeof volver !== 'undefined' && volver) { %>
+        <input type="hidden" name="volver" value="<%= volver %>">
+    <% } %>
     <%- include('../../partials/campos-cliente', {
         recordado: cliente ? {
             tipo_identificacion: tipoId || 'V',

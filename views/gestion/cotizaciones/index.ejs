@@ -1,7 +1,14 @@
+<%
+const qsCot = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
+%>
 <%- include('../../partials/layout-top', { titulo: 'Cotizaciones' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Cotizaciones',
-    subtituloHtml: 'Solicitudes enviadas desde el portal público.'
+    subtituloHtml: 'Solicitudes enviadas desde el portal público.',
+    accionesHtml: `
+      <a href="/gestion/cotizaciones/exportar?${qsCot}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/cotizaciones/pdf?${qsCot}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+    `
 }) %>
 
 <%- include('../../partials/pestanas', {

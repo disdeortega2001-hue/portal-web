@@ -228,6 +228,7 @@
     .campo.is-valid { @apply border-sabana; }
     .error-campo { @apply mt-1.5 hidden text-sm font-semibold text-coral-tinta; }
     .campo.is-invalid ~ .error-campo, .was-validated .campo:invalid ~ .error-campo,
+    .was-validated .grupo-campo:has(:invalid) ~ .error-campo,
     .is-invalid ~ .error-campo, .grupo-invalido .error-campo { @apply block; }
     .ayuda { @apply mt-1.5 text-sm text-tinta-suave; }
     .grupo-campo { @apply flex items-stretch; }
@@ -377,3 +378,9 @@
 /* Spinner de los botones en espera */
 .girando { width: 1em; height: 1em; border-radius: 999px; border: 2.5px solid currentColor; border-right-color: transparent; animation: girar 0.7s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
+
+@media print {
+    .no-imprimir, #riel, header, footer, .toast { display: none !important; }
+    body { background: #fff !important; padding-left: 0 !important; }
+    main { max-width: 100% !important; padding: 0 !important; }
+}

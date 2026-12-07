@@ -28,13 +28,24 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
 <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10">
     <div class="space-y-8">
         <% if (sinCuenta) { %>
-            <section class="aviso aviso-info" aria-labelledby="t-enlace">
-                <%- h.iconSvg('info') %>
+            <% const rutaSeg = typeof rutaPedido !== 'undefined' && rutaPedido ? rutaPedido : urlPedido; %>
+            <section class="aviso aviso-info" aria-labelledby="t-enlace" x-data="{ copiado: false, urlReal: <%- h.escapeHtml(JSON.stringify(urlPedido)) %> }"
+                     x-init="urlReal = window.location.origin + <%- h.escapeHtml(JSON.stringify(rutaSeg.startsWith('/') ? rutaSeg : new URL(rutaSeg).pathname + new URL(rutaSeg).search)) %>">
+                <%- h.iconSvg('info', 'mt-0.5 size-5 shrink-0') %>
                 <div class="min-w-0 flex-1">
-                    <p id="t-enlace" class="font-bold">Guarda este enlace para ver tu pedido y reportar el pago</p>
-                    <p class="text-sm">Compraste sin cuenta: con este enlace vuelves cuando quieras.</p>
-                    <input id="enlace-pedido" type="text" readonly value="<%= urlPedido %>" class="campo mt-2 w-full text-sm" data-seleccionar>
-                    <a href="<%= h.compartirWhatsapp(`Mi pedido ${pedido.codigo} en Rialto 7: ${urlPedido}`) %>" target="_blank" rel="noopener" class="enlace mt-2 inline-block text-sm">Enviármelo por WhatsApp</a>
+                    <p id="t-enlace" class="font-bold">Enlace personal para seguir tu pedido</p>
+                    <p class="mt-0.5 text-sm">Compraste sin crear cuenta. Guarda este enlace para volver cuando quieras a revisar si tu pago fue confirmado, consultar el estado de tu despacho y descargar tu comprobante (válido por 30 días).</p>
+                    <input id="enlace-pedido" type="text" readonly :value="urlReal" value="<%= urlPedido %>" class="campo mt-3 w-full text-sm" data-seleccionar aria-label="Enlace de seguimiento de tu pedido">
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-tierra btn-mini" @click="(window.copiarTexto ? window.copiarTexto(urlReal) : Promise.resolve(false)).then((ok) => { if (ok) { copiado = true; setTimeout(() => copiado = false, 2000); } })">
+                            <span x-show="copiado" x-cloak><%- h.iconSvg('check', 'size-4 shrink-0') %></span>
+                            <span x-text="copiado ? '¡Enlace copiado!' : 'Copiar enlace'">Copiar enlace</span>
+                        </button>
+                        <a :href="'https://wa.me/?text=' + encodeURIComponent('Mi pedido <%= pedido.codigo %> en Inversiones Rialto 7 — consulta el estado y pago aquí: ' + urlReal)"
+                           href="<%= h.compartirWhatsapp(`Mi pedido ${pedido.codigo} en Inversiones Rialto 7 — consulta el estado y pago aquí: ${urlPedido}`) %>"
+                           target="_blank" rel="noopener" class="btn btn-linea btn-mini"><%- h.iconSvg('whatsapp', 'size-4 shrink-0') %> Enviármelo por WhatsApp</a>
+                        <a href="<%= rutaSeg %>" target="_blank" rel="noopener" class="btn btn-linea btn-mini">Abrir enlace</a>
+                    </div>
                 </div>
             </section>
         <% } %>
@@ -131,6 +142,7 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                     <div>
                         <label for="fecha_pago" class="etiqueta">Fecha del pago *</label>
                         <input type="date" id="fecha_pago" name="fecha_pago" value="<%= oldVals.fecha_pago || h.formatDateInput(new Date()) %>" max="<%= h.formatDateInput(new Date()) %>" min="<%= h.formatDateInput(pedido.fecha) %>" class="campo cifra" required>
+                        <p class="error-campo">Selecciona la fecha válida del pago.</p>
                     </div>
                     <div>
                         <% const monDef = pedido.a_credito ? (metodosAbono[primerMetodoAbono]?.moneda || 'VES') : (metodoDef?.moneda || 'USD'); %>
@@ -140,6 +152,7 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                             <span class="unidad" <% if (pedido.a_credito) { %>x-text="metodos[metodo].moneda === 'USD' ? 'USD' : 'Bs.'"<% } %>><%= monDef === 'USD' ? 'USD' : 'Bs.' %></span>
                             <input type="number" id="monto" name="monto" x-ref="monto" value="<%= oldVals.monto || montoSug %>" class="campo cifra" data-solo-decimal required min="0.01" max="99999999" step="0.01">
                         </div>
+                        <p class="error-campo">Ingresa un monto válido mayor que cero.</p>
                     </div>
                     <div>
                         <label for="comprobante" class="etiqueta">Comprobante (opcional)</label>
@@ -165,6 +178,7 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                 <form method="POST" action="<%= urlDevolucion %>" class="needs-validation mt-4 space-y-3" novalidate>
                     <label for="motivo" class="etiqueta">Motivo *</label>
                     <textarea id="motivo" name="motivo" rows="2" class="campo" required minlength="5" maxlength="500" placeholder="Ej. pedí el repuesto equivocado"></textarea>
+                    <p class="error-campo">Escribe un motivo de al menos 5 caracteres.</p>
                     <p class="ayuda"><%= puedeCancelar ? 'Como aún no lo pagas, se cancela de inmediato.' : 'Revisamos tu solicitud y te contactamos para recibir los productos y devolverte el dinero.' %></p>
                     <button class="btn btn-linea !border-coral-tinta !text-coral-tinta"><%= puedeCancelar ? 'Cancelar pedido' : 'Solicitar devolución' %></button>
                 </form>

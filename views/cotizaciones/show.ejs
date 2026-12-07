@@ -26,13 +26,13 @@ const cabeceraHtml = `
         <p class="mt-3 max-w-2xl text-lg">Puede que algún producto ya no esté disponible. <% if (telEmp) { %>Escríbenos y te ofrecemos una alternativa.<% } %></p>
     <% } %>
 
-    <div class="mt-6 flex flex-wrap gap-2">
+    <div class="mt-6 flex flex-wrap gap-2" <% if (esInvitado) { %>x-data="{ urlReal: <%- h.escapeHtml(JSON.stringify(enlaceEsta)) %> }" x-init="urlReal = window.location.origin + <%- h.escapeHtml(JSON.stringify(typeof rutaFirmada !== 'undefined' ? rutaFirmada : '/cotizaciones/' + cotizacion.id)) %>"<% } %>>
         <% if (escribirVendedor) { %>
             <a href="<%= escribirVendedor %>" class="btn btn-tierra" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Escribir al vendedor</a>
         <% } %>
         <a href="<%= urlPdf %>" class="btn btn-linea" target="_blank" rel="noopener"><%- h.iconSvg('pdf') %> Ver / Imprimir PDF</a>
         <% if (esInvitado) { %>
-            <a href="<%= guardarEnWhatsapp %>" class="btn btn-linea" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Guardar en mi WhatsApp</a>
+            <a :href="'https://wa.me/?text=' + encodeURIComponent('Mi cotización <%= cotizacion.codigo %> de Inversiones Rialto 7: ' + urlReal)" href="<%= guardarEnWhatsapp %>" class="btn btn-linea" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp') %> Guardar en mi WhatsApp</a>
         <% } %>
     </div>
 

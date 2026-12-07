@@ -4,7 +4,7 @@
     volverTexto: 'Clientes',
     titulo: cliente.nombre,
     subtituloHtml: `<span class="cifra">${h.escapeHtml(cliente.identificacion)} · ${h.escapeHtml(cliente.telefono)}</span>`,
-    accionesHtml: `<a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a>`
+    accionesHtml: `<div class="flex flex-wrap gap-2"><a href="/gestion/pedidos/nuevo?cliente_id=${cliente.id}" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a><a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a></div>`
 }) %>
 
 <div class="grid gap-6 lg:grid-cols-3">

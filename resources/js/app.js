@@ -40,9 +40,12 @@ if (avisoFlotante) {
 // Bloquea un botón mientras espera al servidor: evita el doble envío con señal lenta
 function bloquear(boton) {
     if (boton.dataset.textoOriginal === undefined) boton.dataset.textoOriginal = boton.innerHTML;
+    const compacto = boton.offsetWidth > 0 && boton.offsetWidth < 68;
     boton.disabled = true;
     boton.setAttribute('aria-busy', 'true');
-    boton.innerHTML = '<span class="girando" aria-hidden="true"></span> ' + escapar(boton.dataset.cargando || 'Enviando…');
+    boton.innerHTML = compacto
+        ? '<span class="girando" aria-hidden="true"></span>'
+        : '<span class="girando" aria-hidden="true"></span> ' + escapar(boton.dataset.cargando || 'Enviando…');
 }
 function desbloquear(boton) {
     if (boton.dataset.textoOriginal !== undefined) {
@@ -70,11 +73,143 @@ document.querySelectorAll('table.tabla').forEach((tabla) => {
     });
 });
 
-// Confirmación antes de acciones irreversibles: <form data-confirmar="¿…?">. Va primero: si se cancela, nada más corre.
+// Confirmación en pantalla (funciona en navegadores normales, PWAs e iframes donde window.confirm está bloqueado)
+let modalConfirmacion = null;
+function abrirConfirmacion(mensaje, alConfirmar, origen) {
+    if (!modalConfirmacion) {
+        const cont = document.createElement('div');
+        cont.id = 'modal-confirmar';
+        cont.className = 'fixed inset-0 z-[80] hidden items-center justify-center bg-tinta/60 p-4 backdrop-blur-[2px]';
+        cont.setAttribute('role', 'alertdialog');
+        cont.setAttribute('aria-modal', 'true');
+        cont.setAttribute('aria-labelledby', 'modal-confirmar-titulo');
+        cont.setAttribute('aria-describedby', 'modal-confirmar-texto');
+        cont.innerHTML = `
+            <div class="lobulo relative w-full max-w-md overflow-hidden bg-white shadow-2xl">
+                <div class="franja" aria-hidden="true"></div>
+                <div class="p-6">
+                    <h2 id="modal-confirmar-titulo" class="seccion-titulo text-rialto">Confirmar acción</h2>
+                    <p id="modal-confirmar-texto" class="mt-2 text-tinta-suave"></p>
+                    <div class="mt-6 flex flex-wrap justify-end gap-2">
+                        <button type="button" data-modal-cancelar class="btn btn-linea btn-mini">Cancelar</button>
+                        <button type="button" data-modal-aceptar class="btn btn-sol btn-mini">Sí, continuar</button>
+                    </div>
+                </div>
+            </div>`;
+        document.body.appendChild(cont);
+        modalConfirmacion = cont;
+    }
+
+    const textoEl = modalConfirmacion.querySelector('#modal-confirmar-texto');
+    const btnCancelar = modalConfirmacion.querySelector('[data-modal-cancelar]');
+    const btnAceptar = modalConfirmacion.querySelector('[data-modal-aceptar]');
+    textoEl.textContent = mensaje;
+
+    modalConfirmacion.classList.remove('hidden');
+    modalConfirmacion.classList.add('flex');
+
+    const cerrar = (aceptado) => {
+        modalConfirmacion.classList.add('hidden');
+        modalConfirmacion.classList.remove('flex');
+        modalConfirmacion.removeEventListener('click', onFondo);
+        document.removeEventListener('keydown', onTecla);
+        btnCancelar.removeEventListener('click', onCancelar);
+        btnAceptar.removeEventListener('click', onAceptar);
+        if (aceptado) {
+            alConfirmar();
+        } else if (origen && typeof origen.focus === 'function') {
+            origen.focus();
+        }
+    };
+    const onCancelar = () => cerrar(false);
+    const onAceptar = () => cerrar(true);
+    const onFondo = (ev) => { if (ev.target === modalConfirmacion) cerrar(false); };
+    const onTecla = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cerrar(false); } };
+
+    btnCancelar.addEventListener('click', onCancelar);
+    btnAceptar.addEventListener('click', onAceptar);
+    modalConfirmacion.addEventListener('click', onFondo);
+    document.addEventListener('keydown', onTecla);
+    btnAceptar.focus();
+}
+
 document.addEventListener('submit', (e) => {
-    const mensaje = e.target.dataset?.confirmar;
-    if (mensaje && !window.confirm(mensaje)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented) return;
+    const mensaje = form.dataset?.confirmar;
+    if (!mensaje) return;
+    if (form.dataset.confirmado === '1') {
+        delete form.dataset.confirmado;
+        return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const submitter = e.submitter || null;
+    abrirConfirmacion(mensaje, () => {
+        form.dataset.confirmado = '1';
+        if (typeof form.requestSubmit === 'function') {
+            if (submitter && !submitter.disabled && document.contains(submitter)) {
+                form.requestSubmit(submitter);
+            } else {
+                form.requestSubmit();
+            }
+        } else {
+            form.submit();
+        }
+    }, submitter || document.activeElement);
 });
+
+window.copiarTexto = async function copiarTexto(texto) {
+    const valor = String(texto ?? '');
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(valor);
+            return true;
+        } catch {
+            // Permiso denegado en iframe o contexto no seguro: usar respaldo
+        }
+    }
+    try {
+        const area = document.createElement('textarea');
+        area.value = valor;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-9999px';
+        area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.select();
+        area.setSelectionRange(0, valor.length);
+        const ok = document.execCommand('copy');
+        area.remove();
+        if (ok) return true;
+    } catch {
+        // Ignorado; se muestra aviso abajo
+    }
+    mostrarAviso('No se pudo copiar automáticamente. Selecciona el código manualmente.', true);
+    return false;
+};
+
+window.imprimirDocumento = function imprimirDocumento() {
+    let dialogoAbierto = false;
+    const onBeforePrint = () => { dialogoAbierto = true; };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    try {
+        window.print();
+    } catch {
+        // Ignorado
+    }
+    setTimeout(() => {
+        window.removeEventListener('beforeprint', onBeforePrint);
+        if (!dialogoAbierto && window.self !== window.top) {
+            mostrarAviso(
+                '<span>La vista previa bloqueó la impresión.</span> <a class="font-bold underline" href="' +
+                escapar(window.location.href) +
+                '" target="_blank" rel="noopener">Abrir en pestaña nueva</a>',
+                true
+            );
+        }
+    }, 150);
+};
 
 // Enlaces para copiar (<input data-seleccionar>): al tocarlos queda todo seleccionado
 document.addEventListener('focusin', (e) => { if (e.target.matches?.('[data-seleccionar]')) e.target.select(); });
@@ -151,6 +286,13 @@ document.addEventListener('input', (e) => {
     }
 });
 
+document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el instanceof HTMLInputElement && el.matches('[data-telefono]')) {
+        aplicarFormatoTelefono(el);
+    }
+});
+
 // Ajuste dinámico del límite de dígitos de cédula/RIF según el tipo (V/E: 6-9, J/G/P: 8-10 o 6-10)
 function sincronizarTipoDocumento(sel) {
     const targetSel = sel.getAttribute('data-tipo-documento');
@@ -194,8 +336,8 @@ document.addEventListener('submit', async (e) => {
     const form = e.target;
     if (e.defaultPrevented || !form.matches('[data-agregar]')) return;
     e.preventDefault();
-    const boton = form.querySelector('button');
-    bloquear(boton);
+    const boton = e.submitter || form.querySelector('button[type="submit"], button:not([type])');
+    if (boton) bloquear(boton);
     try {
         const r = await fetch(form.action, {
             method: 'POST',
@@ -217,7 +359,7 @@ document.addEventListener('submit', async (e) => {
     } catch {
         mostrarAviso('Sin conexión. Revisa la señal e intenta de nuevo.', true);
     } finally {
-        desbloquear(boton);
+        if (boton) desbloquear(boton);
     }
 });
 
@@ -231,9 +373,14 @@ document.addEventListener('submit', (e) => {
     setTimeout(() => desbloquear(boton), 8000);   // Las descargas (PDF, Excel) no cambian de página
 });
 
-// Al volver con "Atrás", ningún botón queda bloqueado
+// Al volver con "Atrás", ningún botón queda bloqueado y las vistas de gestión recargan datos frescos
 window.addEventListener('pageshow', (e) => {
-    if (e.persisted) document.querySelectorAll('[aria-busy="true"]').forEach(desbloquear);
+    if (e.persisted) {
+        document.querySelectorAll('[aria-busy="true"]').forEach(desbloquear);
+        if (location.pathname.startsWith('/gestion') || location.pathname.startsWith('/admin') || location.pathname.startsWith('/mi-cuenta')) {
+            location.reload();
+        }
+    }
 });
 
 /*

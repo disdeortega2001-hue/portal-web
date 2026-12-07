@@ -2,7 +2,8 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
-import { flashRedirect, parseClienteForm, requireAuth, requireRole, uploadArchivo } from '../middleware/context.ts';
+import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
+import { flashRedirect, parseClienteForm, requireAuth, requireRole, resolvePublicOrigin, uploadArchivo } from '../middleware/context.ts';
 import { handlePedidoDevolucion, handlePedidoPago } from './public.ts';
 import type { Usuario } from '../types.ts';
 
@@ -226,6 +227,105 @@ authRouter.get('/mi-cuenta/pedidos', requireRole('cliente'), (req, res) => {
   res.render('cuenta/pedidos', { pedidos, deudaCredito, pendienteVerificacion });
 });
 
+authRouter.get('/mi-cuenta/pedidos/exportar', requireRole('cliente'), async (req, res) => {
+  const cli = req.cliente;
+  const pedidos = cli
+    ? db.pedidos.filter((p) => !p.deletedAt && p.id_cliente === cli.id).sort((a, b) => b.fecha.getTime() - a.fecha.getTime())
+    : [];
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Mis compras',
+      titulo: 'Historial de Compras y Pedidos',
+      subtitulo: `Cliente: ${cli?.nombre || req.usuario!.nombre} (${cli?.identificacion || '—'})`,
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Entrega', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Subtotal USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Impuesto USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        { header: 'Abonado USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Saldo USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+        { header: 'Estado pago', formato: 'texto' },
+      ],
+      filas: pedidos.map((ped) => [
+        ped.codigo,
+        ped.fecha,
+        ped.entrega === 'envio' ? 'Envío' : 'Retiro en tienda',
+        ped.moneda_pago,
+        ped.subtotal,
+        ped.impuesto,
+        ped.total,
+        ped.total_bs,
+        db.abonadoUsd(ped),
+        db.saldoUsd(ped),
+        ped.estado.toUpperCase(),
+        ped.estado_pago.replace('_', ' ').toUpperCase(),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Mis_Compras',
+    },
+    1
+  );
+  await enviarExcel(res, `mis-compras-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+authRouter.get('/mi-cuenta/pedidos/pdf', requireRole('cliente'), (req, res) => {
+  const cli = req.cliente;
+  const pedidos = cli
+    ? db.pedidos.filter((p) => !p.deletedAt && p.id_cliente === cli.id).sort((a, b) => b.fecha.getTime() - a.fecha.getTime())
+    : [];
+  const totalUsd = Math.round(pedidos.reduce((s, p) => s + p.total, 0) * 100) / 100;
+  const saldoUsd = Math.round(pedidos.reduce((s, p) => s + db.saldoUsd(p), 0) * 100) / 100;
+  res.render('gestion/documento-tabla', {
+    titulo: 'Historial de Mis Compras',
+    categoriaDoc: 'Portal del Cliente · Mis Compras',
+    volverUrl: '/mi-cuenta/pedidos',
+    excelUrl: '/mi-cuenta/pedidos/exportar',
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Cliente', cli?.nombre || req.usuario!.nombre],
+      ['Identificación', cli?.identificacion || '—'],
+      ['Pedidos', String(pedidos.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Compras realizadas', valor: String(pedidos.length) },
+      { etiqueta: 'Total USD', valor: h.formatUsd(totalUsd), destacado: true },
+      { etiqueta: 'Saldo pendiente', valor: h.formatUsd(saldoUsd) },
+    ],
+    secciones: [
+      {
+        titulo: `Detalle de compras (${pedidos.length})`,
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Fecha' },
+          { titulo: 'Entrega' },
+          { titulo: 'Estado' },
+          { titulo: 'Pago' },
+          { titulo: 'Total USD', derecha: true, negrita: true },
+          { titulo: 'Saldo USD', derecha: true },
+        ],
+        filas: pedidos.map((p) => [
+          p.codigo,
+          h.formatFechaHora(p.fecha),
+          p.entrega === 'envio' ? 'Envío' : 'Retiro en tienda',
+          p.estado.toUpperCase(),
+          p.estado_pago.replace('_', ' ').toUpperCase(),
+          h.formatUsd(p.total),
+          h.formatUsd(db.saldoUsd(p)),
+        ]),
+        totales: pedidos.length > 0 ? ['TOTAL', '', '', '', '', h.formatUsd(totalUsd), h.formatUsd(saldoUsd)] : [],
+      },
+    ],
+  });
+});
+
 authRouter.get('/mi-cuenta/estado-de-cuenta', requireRole('cliente'), (req, res) => {
   if (!req.cliente) {
     res.redirect('/mi-cuenta/pedidos');
@@ -256,7 +356,8 @@ authRouter.get('/mi-cuenta/pedidos/:id', requireRole('cliente'), (req, res) => {
     pagos: db.pagosDePedido(ped.id),
     metodosAbono,
     sinCuenta: false,
-    urlPedido: `${req.protocol}://${req.get('host')}/mi-cuenta/pedidos/${ped.id}`,
+    rutaPedido: `/mi-cuenta/pedidos/${ped.id}`,
+    urlPedido: `${resolvePublicOrigin(req)}/mi-cuenta/pedidos/${ped.id}`,
     urlPago: `/mi-cuenta/pedidos/${ped.id}/pago`,
     urlDevolucion: `/mi-cuenta/pedidos/${ped.id}/devolucion`,
     urlComprobante: `/mi-cuenta/pedidos/${ped.id}/comprobante`,

@@ -10,14 +10,17 @@
     <div>
         <label for="codigo_fabrica" class="etiqueta">Código de fábrica *</label>
         <input type="text" id="codigo_fabrica" name="codigo_fabrica" value="<%= producto?.codigo_fabrica || '' %>" class="campo codigo" required>
+        <p class="error-campo">Ingresa el código de fábrica.</p>
     </div>
     <div>
         <label for="marca" class="etiqueta">Marca *</label>
         <input type="text" id="marca" name="marca" value="<%= producto?.marca || '' %>" class="campo" required>
+        <p class="error-campo">Ingresa la marca del repuesto.</p>
     </div>
     <div class="sm:col-span-2">
         <label for="nombre" class="etiqueta">Nombre *</label>
         <input type="text" id="nombre" name="nombre" value="<%= producto?.nombre || '' %>" class="campo" required>
+        <p class="error-campo">Ingresa el nombre del producto.</p>
     </div>
     <div>
         <label for="id_categoria" class="etiqueta">Categoría *</label>
@@ -26,15 +29,18 @@
                 <option value="<%= c.id %>" <%= producto?.id_categoria === c.id ? 'selected' : '' %>><%= c.nombre %></option>
             <% } %>
         </select>
+        <p class="error-campo">Selecciona una categoría.</p>
     </div>
     <div>
         <label for="precio" class="etiqueta">Precio USD *</label>
         <input type="number" id="precio" name="precio" step="0.01" min="0.01" max="9999999" value="<%= producto?.precio ?? '' %>" class="campo cifra" data-solo-decimal required>
+        <p class="error-campo">Ingresa un precio válido mayor que cero.</p>
     </div>
     <% if (esNuevo) { %>
         <div>
             <label for="stock" class="etiqueta">Existencia inicial *</label>
             <input type="number" id="stock" name="stock" min="0" max="999999" maxlength="6" value="0" class="campo cifra" data-solo-numeros required>
+            <p class="error-campo">Indica una cantidad entera mayor o igual a cero.</p>
         </div>
     <% } %>
     <div>
