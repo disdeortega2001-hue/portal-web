@@ -11,13 +11,20 @@ const listaKpis = typeof kpis !== 'undefined' && Array.isArray(kpis) ? kpis : []
     <title><%= titulo %> · Inversiones Rialto 7 C.A.</title>
     <link rel="stylesheet" href="/build/app.css">
     <style>
-        @page { margin: 12mm; }
+        @page { margin: 10mm; }
         @media print {
             .no-imprimir { display: none !important; }
-            body { background: #fff !important; padding: 0 !important; }
-            article { border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: 100% !important; }
-            section, tr { break-inside: avoid; }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
+            article { width: 100% !important; max-width: 100% !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
+            header { padding-bottom: 10px !important; }
+            section { margin-top: 14px !important; }
+            h2 { break-after: avoid; }
+            tr { break-inside: avoid; }
             thead { display: table-header-group; }
+            table { width: 100% !important; font-size: 10.5px !important; }
+            th, td { padding: 4px 6px 4px 2px !important; white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; }
+            footer { margin-top: 14px !important; padding-top: 8px !important; }
         }
     </style>
 </head>
@@ -54,59 +61,112 @@ const listaKpis = typeof kpis !== 'undefined' && Array.isArray(kpis) ? kpis : []
             </div>
         </header>
 
-        <% if (listaFiltros.length > 0) { %>
-            <section class="mt-5 grid gap-3 rounded-[8px] border border-linea bg-agua/50 p-4 text-sm sm:grid-cols-4">
-                <% for (const [k, v] of listaFiltros) { %>
-                    <div><span class="block text-xs font-bold uppercase text-tinta-suave"><%= k %></span><strong class="cifra"><%= v %></strong></div>
-                <% } %>
-            </section>
+        <% if (listaFiltros.length > 0 || listaKpis.length > 0) { %>
+            <p class="mt-4 border-b border-linea pb-3 text-xs text-tinta-suave cifra">
+                <% const resumenInline = [...listaFiltros, ...listaKpis.map(k => [k.etiqueta, k.valor])]; %>
+                <% resumenInline.forEach(([k, v], idx) => { %><%= idx > 0 ? ' · ' : '' %><strong class="text-tinta"><%= k %>:</strong> <%= v %><% }); %>
+            </p>
         <% } %>
 
-        <% if (listaKpis.length > 0) { %>
-            <section class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <% for (const kpi of listaKpis) { %>
-                    <div class="rounded-[8px] border border-linea p-3">
-                        <p class="text-xs text-tinta-suave"><%= kpi.etiqueta %></p>
-                        <p class="titular text-xl cifra <%= kpi.destacado ? 'text-tierra-oscura' : '' %>"><%= kpi.valor %></p>
-                    </div>
-                <% } %>
+        <% const graficosLista = typeof graficos !== 'undefined' && Array.isArray(graficos) ? graficos : []; %>
+        <% for (const graf of graficosLista) { %>
+            <%
+              const vals = Array.isArray(graf.valores) ? graf.valores.map(v => Number(v || 0)) : [];
+              const etqs = Array.isArray(graf.etiquetas) ? graf.etiquetas : [];
+              const rawMax = Math.max(10, ...vals);
+              const mag = Math.pow(10, Math.floor(Math.log10(rawMax)));
+              const niceMax = Math.ceil(rawMax / mag) * mag;
+              const svgW = 820;
+              const svgH = 235;
+              const padL = 70;
+              const padR = 28;
+              const padT = 30;
+              const padB = 34;
+              const plotW = svgW - padL - padR;
+              const plotH = svgH - padT - padB;
+              const n = Math.max(1, etqs.length);
+              const step = plotW / n;
+              const barW = Math.max(6, Math.min(24, step * 0.62));
+            %>
+            <section class="mt-6">
+                <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto"><%= graf.titulo %></h2>
+                <div class="mt-2">
+                    <svg viewBox="0 0 <%= svgW %> <%= svgH %>" class="w-full h-auto" role="img" aria-label="<%= graf.titulo %>">
+                        <% for (let g = 0; g <= 4; g++) { %>
+                            <%
+                              const ratio = g / 4;
+                              const gy = padT + plotH * (1 - ratio);
+                              const gVal = Math.round(niceMax * ratio);
+                            %>
+                            <line x1="<%= padL %>" y1="<%= gy.toFixed(1) %>" x2="<%= svgW - padR %>" y2="<%= gy.toFixed(1) %>"
+                                  stroke="<%= g === 0 ? '#0f1b2d' : '#d3dbe5' %>" stroke-width="<%= g === 0 ? '1.4' : '1' %>"
+                                  <%- g > 0 ? 'stroke-dasharray="3 3"' : '' %> />
+                            <text x="<%= padL - 8 %>" y="<%= (gy + 3.5).toFixed(1) %>" text-anchor="end" font-size="10" fill="#4a5668" font-family="sans-serif">
+                                USD <%= gVal.toLocaleString('es-VE') %>
+                            </text>
+                        <% } %>
+
+                        <% etqs.forEach((et, idx) => { %>
+                            <%
+                              const v = vals[idx] || 0;
+                              const barH = niceMax > 0 ? (v / niceMax) * plotH : 0;
+                              const bx = padL + idx * step + (step - barW) / 2;
+                              const by = padT + plotH - barH;
+                              const cx = bx + barW / 2;
+                            %>
+                            <% if (v > 0) { %>
+                                <rect x="<%= bx.toFixed(1) %>" y="<%= by.toFixed(1) %>" width="<%= barW.toFixed(1) %>" height="<%= Math.max(2, barH).toFixed(1) %>" rx="2" fill="#0d5192" />
+                                <text x="<%= cx.toFixed(1) %>" y="<%= Math.max(12, by - 5).toFixed(1) %>"
+                                      transform="rotate(-35 <%= cx.toFixed(1) %> <%= Math.max(12, by - 5).toFixed(1) %>)"
+                                      text-anchor="start" font-size="8.5" font-weight="700" fill="#052b70" font-family="sans-serif">
+                                    <%= Math.round(v).toLocaleString('es-VE') %>
+                                </text>
+                            <% } %>
+                            <% if (idx % 3 === 0 || idx === n - 1) { %>
+                                <text x="<%= cx.toFixed(1) %>" y="<%= svgH - 12 %>" text-anchor="middle" font-size="9.5" fill="#4a5668" font-family="sans-serif"><%= et %></text>
+                            <% } %>
+                        <% }); %>
+                    </svg>
+                </div>
             </section>
         <% } %>
 
         <% for (const sec of listaSecciones) { %>
             <section class="mt-7">
                 <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto"><%= sec.titulo %></h2>
-                <table class="mt-2 w-full border-collapse text-xs sm:text-sm">
-                    <thead>
-                        <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
-                            <% for (const col of sec.columnas) { %>
-                                <th class="py-2 pr-2 <%= col.derecha ? 'text-right' : '' %>"><%= col.titulo %></th>
+                <div class="mt-2 overflow-x-auto print:overflow-visible">
+                    <table class="w-full border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
+                                <% for (const col of sec.columnas) { %>
+                                    <th class="py-2 pr-2 <%= col.derecha ? 'text-right' : '' %>"><%= col.titulo %></th>
+                                <% } %>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-linea">
+                            <% if (!sec.filas || sec.filas.length === 0) { %>
+                                <tr><td colspan="<%= sec.columnas.length %>" class="py-5 text-center text-tinta-suave"><%= sec.vacio || 'Sin registros para mostrar.' %></td></tr>
+                            <% } else { %>
+                                <% for (const fila of sec.filas) { %>
+                                    <tr>
+                                        <% fila.forEach((celda, idx) => { %>
+                                            <% const col = sec.columnas[idx] || {}; %>
+                                            <td class="py-2 pr-2 <%= col.derecha ? 'text-right cifra' : '' %> <%= col.negrita ? 'font-bold' : '' %>"><%= celda %></td>
+                                        <% }); %>
+                                    </tr>
+                                <% } %>
+                                <% if (sec.totales && sec.totales.length > 0) { %>
+                                    <tr class="border-t-2 border-tinta bg-agua/50 font-bold">
+                                        <% sec.totales.forEach((celda, idx) => { %>
+                                            <% const col = sec.columnas[idx] || {}; %>
+                                            <td class="py-2.5 pr-2 <%= col.derecha ? 'text-right cifra' : '' %>"><%= celda %></td>
+                                        <% }); %>
+                                    </tr>
+                                <% } %>
                             <% } %>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-linea">
-                        <% if (!sec.filas || sec.filas.length === 0) { %>
-                            <tr><td colspan="<%= sec.columnas.length %>" class="py-5 text-center text-tinta-suave"><%= sec.vacio || 'Sin registros para mostrar.' %></td></tr>
-                        <% } else { %>
-                            <% for (const fila of sec.filas) { %>
-                                <tr>
-                                    <% fila.forEach((celda, idx) => { %>
-                                        <% const col = sec.columnas[idx] || {}; %>
-                                        <td class="py-2 pr-2 <%= col.derecha ? 'text-right cifra' : '' %> <%= col.negrita ? 'font-bold' : '' %>"><%= celda %></td>
-                                    <% }); %>
-                                </tr>
-                            <% } %>
-                            <% if (sec.totales && sec.totales.length > 0) { %>
-                                <tr class="border-t-2 border-tinta bg-agua/50 font-bold">
-                                    <% sec.totales.forEach((celda, idx) => { %>
-                                        <% const col = sec.columnas[idx] || {}; %>
-                                        <td class="py-2.5 pr-2 <%= col.derecha ? 'text-right cifra' : '' %>"><%= celda %></td>
-                                    <% }); %>
-                                </tr>
-                            <% } %>
-                        <% } %>
-                    </tbody>
-                </table>
+                        </tbody>
+                    </table>
+                </div>
             </section>
         <% } %>
 

@@ -1,11 +1,15 @@
 <%- include('../../partials/layout-top', { titulo: 'Categorías' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Categorías',
-    subtituloHtml: 'Agrupación de productos del catálogo.'
+    subtituloHtml: 'Agrupación de productos del catálogo.',
+    accionesHtml: `
+      <a href="/admin/categorias/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/admin/categorias/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+    `
 }) %>
 
-<div class="grid gap-6 lg:grid-cols-3">
-    <form method="POST" action="/admin/categorias" class="lobulo p-5 space-y-4 self-start">
+<div class="grid gap-6 xl:grid-cols-3">
+    <form method="POST" action="/admin/categorias" class="lobulo min-w-0 p-5 space-y-4 self-start">
         <h2 class="seccion-titulo">Nueva categoría</h2>
         <div>
             <label for="nombre" class="etiqueta">Nombre *</label>
@@ -14,29 +18,31 @@
         <button class="btn btn-sol w-full">Agregar categoría</button>
     </form>
 
-    <div class="lobulo overflow-hidden lg:col-span-2">
-        <table class="tabla">
-            <thead><tr><th>Nombre</th><th class="text-right">Productos</th><th>Acciones</th></tr></thead>
-            <tbody>
-                <% for (const cat of categorias) { %>
-                    <% const cnt = db.productos.filter(p => !p.deletedAt && p.id_categoria === cat.id).length; %>
-                    <tr>
-                        <td>
-                            <form method="POST" action="/admin/categorias/<%= cat.id %>?_method=PUT" class="flex gap-2">
-                                <input type="text" name="nombre" value="<%= cat.nombre %>" class="campo !py-1.5" required>
-                                <button class="btn btn-linea btn-mini">Guardar</button>
-                            </form>
-                        </td>
-                        <td class="text-right cifra"><%= cnt %></td>
-                        <td class="text-right">
-                            <form method="POST" action="/admin/categorias/<%= cat.id %>?_method=DELETE" data-confirmar="¿Eliminar la categoría <%= cat.nombre %>?">
-                                <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Eliminar</button>
-                            </form>
-                        </td>
-                    </tr>
-                <% } %>
-            </tbody>
-        </table>
+    <div class="lobulo min-w-0 xl:col-span-2">
+        <div class="overflow-x-auto">
+            <table class="tabla">
+                <thead><tr><th>Nombre</th><th class="text-right">Productos</th><th>Acciones</th></tr></thead>
+                <tbody>
+                    <% for (const cat of categorias) { %>
+                        <% const cnt = db.productos.filter(p => !p.deletedAt && p.id_categoria === cat.id).length; %>
+                        <tr>
+                            <td>
+                                <form method="POST" action="/admin/categorias/<%= cat.id %>?_method=PUT" class="flex flex-wrap gap-2 sm:flex-nowrap">
+                                    <input type="text" name="nombre" value="<%= cat.nombre %>" class="campo min-w-40 !py-1.5" required>
+                                    <button class="btn btn-linea btn-mini shrink-0">Guardar</button>
+                                </form>
+                            </td>
+                            <td class="text-right cifra"><%= cnt %></td>
+                            <td class="text-right">
+                                <form method="POST" action="/admin/categorias/<%= cat.id %>?_method=DELETE" data-confirmar="¿Eliminar la categoría <%= cat.nombre %>?">
+                                    <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Eliminar</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 

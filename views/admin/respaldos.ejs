@@ -1,35 +1,85 @@
-<%- include('../partials/layout-top', { titulo: 'Respaldos' }) %>
+<%- include('../partials/layout-top', { titulo: 'Respaldos y copias de seguridad' }) %>
 <%- include('../partials/encabezado', {
-    titulo: 'Respaldos del sistema',
-    subtituloHtml: 'Exporta una instantánea JSON con todos los productos, clientes, pedidos y configuración.',
-    accionesHtml: `<form method="POST" action="/admin/respaldos"><button class="btn btn-sol">${h.iconSvg('escudo', 'size-4')} Crear respaldo ahora</button></form>`
+    titulo: 'Respaldos y copia de seguridad',
+    subtituloHtml: 'Descarga todo el portal en Excel o JSON, guarda puntos de restauración y sube respaldos anteriores.',
+    accionesHtml: `
+      <a href="/admin/respaldos/excel-completo" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Copia completa Excel</a>
+      <a href="/admin/respaldos/actual.json" class="btn btn-linea">${h.iconSvg('descarga', 'size-4')} Descargar JSON</a>
+      <form method="POST" action="/admin/respaldos" class="inline"><button class="btn btn-sol">${h.iconSvg('escudo', 'size-4')} Crear respaldo ahora</button></form>
+    `
 }) %>
 
-<div class="lobulo overflow-hidden">
-    <table class="tabla">
-        <thead><tr><th>Archivo</th><th>Fecha</th><th class="text-right">Registros</th><th class="text-right">Acciones</th></tr></thead>
-        <tbody>
-            <% if (respaldos.length === 0) { %>
-                <tr><td colspan="4" class="apoyo py-8 text-center">No se han generado respaldos en esta sesión. Haz clic en «Crear respaldo ahora».</td></tr>
-            <% } else { %>
-                <% for (const r of respaldos) { %>
-                    <tr>
-                        <td class="codigo"><%= r.nombre %></td>
-                        <td class="cifra"><%= h.formatFechaHora(r.fecha) %></td>
-                        <td class="text-right cifra"><%= r.resumen %></td>
-                        <td class="text-right">
-                            <div class="flex justify-end gap-2">
-                                <a href="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>" class="btn btn-linea btn-mini">Descargar</a>
-                                <form method="POST" action="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>/restaurar" data-confirmar="¿Restaurar este respaldo?">
-                                    <button class="btn btn-tierra btn-mini">Restaurar</button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                <% } %>
-            <% } %>
-        </tbody>
-    </table>
+<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="lobulo min-w-0 p-4">
+        <p class="text-xs font-extrabold uppercase tracking-[0.08em] text-tinta-suave">Almacenamiento activo</p>
+        <p class="mt-1 text-sm font-black text-rialto break-words"><%= modoPersistencia %></p>
+        <p class="mt-0.5 text-xs text-tinta-suave">Guardado automático tras cada operación</p>
+    </div>
+    <div class="lobulo min-w-0 p-4">
+        <p class="text-xs font-extrabold uppercase tracking-[0.08em] text-tinta-suave">Catálogo y clientes</p>
+        <p class="mt-1 text-2xl font-black text-rialto"><%= conteoActual.productos %> · <%= conteoActual.clientes %></p>
+        <p class="text-xs text-tinta-suave">Productos activos · Clientes</p>
+    </div>
+    <div class="lobulo min-w-0 p-4">
+        <p class="text-xs font-extrabold uppercase tracking-[0.08em] text-tinta-suave">Operaciones comerciales</p>
+        <p class="mt-1 text-2xl font-black text-rialto"><%= conteoActual.pedidos %> · <%= conteoActual.cotizaciones %></p>
+        <p class="text-xs text-tinta-suave">Pedidos · Cotizaciones · <%= conteoActual.pagos %> pagos</p>
+    </div>
+    <div class="lobulo min-w-0 p-4">
+        <p class="text-xs font-extrabold uppercase tracking-[0.08em] text-tinta-suave">Usuarios y auditoría</p>
+        <p class="mt-1 text-2xl font-black text-rialto"><%= conteoActual.usuarios %> · <%= conteoActual.registros %></p>
+        <p class="text-xs text-tinta-suave">Cuentas · Eventos registrados</p>
+    </div>
+</div>
+
+<div class="space-y-6">
+    <form method="POST" action="/admin/respaldos/subir" enctype="multipart/form-data"
+          data-confirmar="Esto reemplazará los datos actuales del portal con los del archivo seleccionado. ¿Continuar?"
+          class="lobulo min-w-0 p-5 space-y-4">
+        <div>
+            <h2 class="seccion-titulo">Restaurar desde archivo (.json)</h2>
+            <p class="mt-1 text-sm text-tinta-suave">Si guardaste un respaldo <code>.json</code> en tu computadora o USB, súbelo aquí para recuperar todos tus productos, clientes, ventas y usuarios al instante.</p>
+        </div>
+        <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+            <div class="min-w-0">
+                <label for="archivo_respaldo" class="etiqueta">Archivo de respaldo (.json) *</label>
+                <input type="file" id="archivo_respaldo" name="archivo_respaldo" accept=".json,application/json" class="campo w-full min-w-0 text-sm" required>
+            </div>
+            <button class="btn btn-tierra shrink-0">Subir y restaurar copia</button>
+        </div>
+    </form>
+
+    <div class="lobulo min-w-0 overflow-hidden">
+        <div class="border-b border-linea px-5 py-3">
+            <h2 class="seccion-titulo">Puntos de restauración guardados</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="tabla w-full">
+                <thead><tr><th>Archivo</th><th>Fecha</th><th class="text-right">Registros</th><th class="text-right">Acciones</th></tr></thead>
+                <tbody>
+                    <% if (respaldos.length === 0) { %>
+                        <tr><td colspan="4" class="apoyo py-8 text-center">No hay puntos guardados todavía. Pulsa «Crear respaldo ahora» o descarga tu copia JSON/Excel arriba.</td></tr>
+                    <% } else { %>
+                        <% for (const r of respaldos) { %>
+                            <tr>
+                                <td class="codigo break-all" data-etiqueta="Archivo"><%= r.nombre %></td>
+                                <td class="cifra whitespace-nowrap" data-etiqueta="Fecha"><%= h.formatFechaHora(r.fecha) %></td>
+                                <td class="text-right cifra" data-etiqueta="Registros"><%= r.resumen %></td>
+                                <td class="text-right" data-etiqueta="">
+                                    <div class="flex flex-wrap justify-end gap-2">
+                                        <a href="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>" class="btn btn-linea btn-mini">Descargar</a>
+                                        <form method="POST" action="/admin/respaldos/<%= encodeURIComponent(r.nombre) %>/restaurar" data-confirmar="¿Restaurar este respaldo?">
+                                            <button class="btn btn-tierra btn-mini">Restaurar</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 
 <%- include('../partials/layout-bottom') %>

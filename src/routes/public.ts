@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { db } from '../store/db.ts';
+import { guardarAhora } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import {
   flashRedirect,
@@ -216,7 +217,7 @@ publicRouter.get('/carrito', (req, res) => {
 
 publicRouter.post('/carrito/moneda', (req, res) => {
   req.session.moneda = req.body.moneda === 'VES' ? 'VES' : 'USD';
-  res.redirect('/carrito');
+  req.session.save(() => res.redirect('/carrito'));
 });
 
 publicRouter.post('/carrito/:id', uploadMemory.none(), (req, res) => {
@@ -249,11 +250,14 @@ publicRouter.post('/carrito/:id', uploadMemory.none(), (req, res) => {
   const items = Object.values(req.session.cart).reduce((a, b) => a + b, 0);
 
   if (req.xhr || req.headers.accept?.includes('application/json')) {
-    res.json({
+    const payload = {
       items,
       codigo: prod.codigo_fabrica,
       llevas: `${nuevo} ${nuevo === 1 ? 'unidad' : 'unidades'}`,
       enlace: '/carrito',
+    };
+    req.session.save(() => {
+      res.json(payload);
     });
     return;
   }
@@ -269,22 +273,35 @@ publicRouter.patch('/carrito/:id', (req, res) => {
   const cantInput = String(req.body.cantidad ?? '').replace(/\D/g, '');
   const cant = ajuste ? actual + ajuste : Math.floor(Number(cantInput || 0));
 
-  if (!prod || cant <= 0) {
+  const disp = prod ? db.disponibleDeProducto(prod) : 0;
+  if (!prod || disp <= 0 || cant <= 0) {
     delete req.session.cart[key];
+    if (prod && disp <= 0) {
+      flashRedirect(req, res, '/carrito', {
+        error: `${prod.codigo_fabrica} se quedó sin existencias disponibles y fue retirado.`,
+      });
+      return;
+    }
   } else {
-    req.session.cart[key] = Math.min(db.disponibleDeProducto(prod), cant);
+    req.session.cart[key] = Math.min(disp, cant);
+    if (cant > disp) {
+      flashRedirect(req, res, '/carrito', {
+        error: `Solo hay ${disp} unidades disponibles de ${prod.codigo_fabrica}. Ajustamos tu cantidad.`,
+      });
+      return;
+    }
   }
-  res.redirect('/carrito');
+  req.session.save(() => res.redirect('/carrito'));
 });
 
 publicRouter.delete('/carrito/:id', (req, res) => {
   if (req.session.cart) delete req.session.cart[String(req.params.id)];
-  res.redirect('/carrito');
+  req.session.save(() => res.redirect('/carrito'));
 });
 
 publicRouter.delete('/carrito', (req, res) => {
   req.session.cart = {};
-  res.redirect('/carrito');
+  req.session.save(() => res.redirect('/carrito'));
 });
 
 publicRouter.delete('/mis-datos', (req, res) => {
@@ -293,10 +310,19 @@ publicRouter.delete('/mis-datos', (req, res) => {
 });
 
 // Cotizaciones públicas
-publicRouter.post('/cotizaciones', (req, res) => {
+publicRouter.post('/cotizaciones', async (req, res) => {
   const lineas = getCartLineas(req);
   if (lineas.length === 0) {
     flashRedirect(req, res, '/carrito', { error: 'Agrega al menos un producto antes de enviar.' });
+    return;
+  }
+  try {
+    db.validarStockDisponible(
+      lineas.map((l) => ({ id_producto: l.producto.id, cantidad: l.cantidad })),
+      { exigirActivo: true }
+    );
+  } catch (err) {
+    flashRedirect(req, res, '/carrito', { error: (err as Error).message });
     return;
   }
 
@@ -333,12 +359,12 @@ publicRouter.post('/cotizaciones', (req, res) => {
     'Cotización',
     `${cot.codigo} (${cot.moneda_pago} ${cot.total.toFixed(2)}) · ${cli.identificacion}`
   );
+  await guardarAhora();
 
-  if (req.cliente) {
-    res.redirect(`/cotizaciones/${cot.id}`);
-  } else {
-    res.redirect(h.signPath(`/cotizaciones/${cot.id}`));
-  }
+  const dest = req.cliente ? `/cotizaciones/${cot.id}` : h.signPath(`/cotizaciones/${cot.id}`);
+  req.session.save(() => {
+    res.redirect(dest);
+  });
 });
 
 function puedeVerCotizacion(req: Express.Request & { query: Record<string, unknown>; path: string }, cotId: number): boolean {
@@ -357,7 +383,7 @@ publicRouter.get('/cotizaciones/:id', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'No tienes acceso a esta cotización o el enlace venció.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
+  const cliente = db.clienteSeguro(cot.id_cliente);
   const rutaFirmada = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}`) : `/cotizaciones/${cot.id}`;
   const fullUrl = `${resolvePublicOrigin(req)}${rutaFirmada}`;
   const urlPdf = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}/pdf`) : `/cotizaciones/${cot.id}/pdf`;
@@ -379,7 +405,7 @@ publicRouter.get('/cotizaciones/:id/pdf', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'Enlace inválido o vencido.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
+  const cliente = db.clienteSeguro(cot.id_cliente);
   res.render('cotizaciones/documento', {
     tipo: 'cotizacion',
     cotizacion: cot,
@@ -506,7 +532,7 @@ publicRouter.get('/pedido/:id', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'No tienes acceso a este pedido o el enlace venció.' });
     return;
   }
-  const cli = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const cli = db.clienteSeguro(ped.id_cliente);
   const metodosDisp = db.metodosDisponibles();
   const metodosAbono = Object.fromEntries(Object.entries(metodosDisp).filter(([, m]) => m.en_linea));
   const firmado = h.signPath(`/pedido/${ped.id}`);
@@ -533,7 +559,7 @@ publicRouter.get('/pedido/:id/comprobante', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'Enlace inválido o vencido.' });
     return;
   }
-  const cli = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const cli = db.clienteSeguro(ped.id_cliente);
   res.render('cotizaciones/documento', {
     tipo: 'pedido',
     pedido: ped,

@@ -7,7 +7,7 @@ const cabeceraHtml = `
 %>
 <%- include('../partials/layout-top', { titulo: 'Estado de cuenta', cabeceraHtml }) %>
 
-<div class="lobulo p-6 sm:p-8">
+<div class="lobulo min-w-0 p-6 sm:p-8">
     <div class="flex flex-wrap items-center justify-between gap-4 border-b border-linea pb-5">
         <div>
             <p class="text-xs font-extrabold uppercase text-tierra">Saldo total pendiente</p>
@@ -20,23 +20,25 @@ const cabeceraHtml = `
     <% if (pedidosCredito.length === 0) { %>
         <p class="apoyo mt-6">No tienes compras a crédito registradas.</p>
     <% } else { %>
-        <table class="tabla mt-6">
-            <thead>
-                <tr><th>Pedido</th><th>Fecha</th><th>Vencimiento</th><th class="text-right">Total</th><th class="text-right">Abonado</th><th class="text-right">Saldo</th></tr>
-            </thead>
-            <tbody>
-                <% for (const ped of pedidosCredito) { %>
-                    <tr>
-                        <td><a href="/mi-cuenta/pedidos/<%= ped.id %>" class="enlace cifra"><%= ped.codigo %></a></td>
-                        <td class="cifra"><%= h.formatFecha(ped.fecha) %></td>
-                        <td class="cifra"><%= h.formatFecha(ped.credito_vence_en) %></td>
-                        <td class="text-right cifra"><%= h.formatUsd(ped.total) %></td>
-                        <td class="text-right cifra"><%= h.formatUsd(db.abonadoUsd(ped)) %></td>
-                        <td class="text-right font-bold cifra"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
-                    </tr>
-                <% } %>
-            </tbody>
-        </table>
+        <div class="mt-6 overflow-x-auto">
+            <table class="tabla">
+                <thead>
+                    <tr><th>Pedido</th><th>Fecha</th><th>Vencimiento</th><th class="text-right">Total</th><th class="text-right">Abonado</th><th class="text-right">Saldo</th></tr>
+                </thead>
+                <tbody>
+                    <% for (const ped of pedidosCredito) { %>
+                        <tr>
+                            <td class="whitespace-nowrap"><a href="/mi-cuenta/pedidos/<%= ped.id %>" class="enlace cifra"><%= ped.codigo %></a></td>
+                            <td class="cifra whitespace-nowrap"><%= h.formatFecha(ped.fecha) %></td>
+                            <td class="cifra whitespace-nowrap"><%= h.formatFecha(ped.credito_vence_en) %></td>
+                            <td class="text-right cifra whitespace-nowrap"><%= h.formatUsd(ped.total) %></td>
+                            <td class="text-right cifra whitespace-nowrap"><%= h.formatUsd(db.abonadoUsd(ped)) %></td>
+                            <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
     <% } %>
 </div>
 

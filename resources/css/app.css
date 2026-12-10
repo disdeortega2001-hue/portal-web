@@ -229,7 +229,9 @@
     .error-campo { @apply mt-1.5 hidden text-sm font-semibold text-coral-tinta; }
     .campo.is-invalid ~ .error-campo, .was-validated .campo:invalid ~ .error-campo,
     .was-validated .grupo-campo:has(:invalid) ~ .error-campo,
-    .is-invalid ~ .error-campo, .grupo-invalido .error-campo { @apply block; }
+    .was-validated .grupo-validacion:has(:invalid) ~ .error-campo,
+    .grupo-validacion:has(.is-invalid) ~ .error-campo,
+    .is-invalid ~ .error-campo, .grupo-invalido .error-campo, .grupo-invalido ~ .error-campo { @apply block; }
     .ayuda { @apply mt-1.5 text-sm text-tinta-suave; }
     .grupo-campo { @apply flex items-stretch; }
     .grupo-campo > .unidad { @apply grid place-items-center whitespace-nowrap border-2 border-linea bg-agua-honda px-4 font-bold text-tinta-suave; }
@@ -380,7 +382,8 @@
 @keyframes girar { to { transform: rotate(360deg); } }
 
 @media print {
-    .no-imprimir, #riel, header, footer, .toast { display: none !important; }
+    .no-imprimir, #riel, body > header, body > footer, .toast { display: none !important; }
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { background: #fff !important; padding-left: 0 !important; }
     main { max-width: 100% !important; padding: 0 !important; }
 }

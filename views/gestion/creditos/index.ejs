@@ -1,7 +1,12 @@
 <%- include('../../partials/layout-top', { titulo: 'Créditos' }) %>
+<% const qsCred = estado && estado !== 'todos' ? '?estado=' + encodeURIComponent(estado) : ''; %>
 <%- include('../../partials/encabezado', {
     titulo: 'Créditos y cuentas por cobrar',
-    subtituloHtml: 'Administra límites de crédito por cliente y revisa facturas pendientes.'
+    subtituloHtml: 'Administra límites de crédito por cliente y revisa facturas pendientes.',
+    accionesHtml: `
+      <a href="/gestion/creditos/exportar${qsCred}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/gestion/creditos/pdf${qsCred}" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+    `
 }) %>
 
 <%- include('../../partials/pestanas', {
@@ -10,30 +15,32 @@
     actual: estado
 }) %>
 
-<div class="grid gap-6 lg:grid-cols-2">
-    <div class="lobulo overflow-hidden">
+<div class="grid gap-6 xl:grid-cols-2">
+    <div class="lobulo min-w-0">
         <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Pedidos a crédito abiertos</h2></div>
-        <table class="tabla">
-            <thead><tr><th>Pedido</th><th>Cliente</th><th>Vence</th><th class="text-right">Saldo</th></tr></thead>
-            <tbody>
-                <% if (pedidosCredito.length === 0) { %>
-                    <tr><td colspan="4" class="apoyo py-6 text-center">Sin saldos a crédito pendientes.</td></tr>
-                <% } else { %>
-                    <% for (const ped of pedidosCredito) { %>
-                        <% const cli = db.clientes.find(c => c.id === ped.id_cliente); %>
-                        <tr>
-                            <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
-                            <td><%= cli?.nombre || '—' %></td>
-                            <td class="cifra"><%= h.formatFecha(ped.credito_vence_en) %></td>
-                            <td class="text-right font-bold cifra"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
-                        </tr>
+        <div class="overflow-x-auto">
+            <table class="tabla">
+                <thead><tr><th>Pedido</th><th>Cliente</th><th>Vence</th><th class="text-right">Saldo</th></tr></thead>
+                <tbody>
+                    <% if (pedidosCredito.length === 0) { %>
+                        <tr><td colspan="4" class="apoyo py-6 text-center">Sin saldos a crédito pendientes.</td></tr>
+                    <% } else { %>
+                        <% for (const ped of pedidosCredito) { %>
+                            <% const cli = db.clientes.find(c => c.id === ped.id_cliente); %>
+                            <tr>
+                                <td class="whitespace-nowrap"><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
+                                <td><%= cli?.nombre || '—' %></td>
+                                <td class="cifra whitespace-nowrap"><%= h.formatFecha(ped.credito_vence_en) %></td>
+                                <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(db.saldoUsd(ped)) %></td>
+                            </tr>
+                        <% } %>
                     <% } %>
-                <% } %>
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+        </div>
     </div>
 
-    <div class="lobulo overflow-hidden">
+    <div class="lobulo min-w-0">
         <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Configurar límite de clientes</h2></div>
         <ul class="divide-y divide-linea p-4 space-y-3">
             <% for (const cli of clientes) { %>

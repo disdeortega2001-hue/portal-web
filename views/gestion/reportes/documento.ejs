@@ -12,13 +12,19 @@ const etiquetaTipo = esVentas ? 'Reporte administrativo · Ventas' : (esCompras 
     <title><%= tituloDoc %> (<%= filtros.desde %> a <%= filtros.hasta %>) · Inversiones Rialto 7 C.A.</title>
     <link rel="stylesheet" href="/build/app.css">
     <style>
-        @page { margin: 12mm; }
+        @page { margin: 10mm; }
         @media print {
             .no-imprimir { display: none !important; }
-            body { background: #fff !important; padding: 0 !important; }
-            article { border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: 100% !important; }
-            section, tr { break-inside: avoid; }
+            html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
+            article { width: 100% !important; max-width: 100% !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; }
+            header { padding-bottom: 10px !important; }
+            section { margin-top: 14px !important; }
+            h2 { break-after: avoid; }
+            tr { break-inside: avoid; }
             thead { display: table-header-group; }
+            table { width: 100% !important; font-size: 10.5px !important; }
+            th, td { padding: 4px 6px 4px 2px !important; white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; }
+            footer { margin-top: 14px !important; padding-top: 8px !important; }
         }
     </style>
 </head>
@@ -53,24 +59,32 @@ const etiquetaTipo = esVentas ? 'Reporte administrativo · Ventas' : (esCompras 
             </div>
         </header>
 
-        <section class="mt-5 grid gap-3 rounded-[8px] border border-linea bg-agua/50 p-4 text-sm sm:grid-cols-4">
-            <div><span class="block text-xs font-bold uppercase text-tinta-suave">Período</span><strong class="cifra"><%= filtros.desde %> al <%= filtros.hasta %></strong></div>
-            <div><span class="block text-xs font-bold uppercase text-tinta-suave">Categoría</span><strong><%= etiquetasFiltros.categoria %></strong></div>
-            <div><span class="block text-xs font-bold uppercase text-tinta-suave">Producto</span><strong><%= etiquetasFiltros.producto %></strong></div>
-            <div><span class="block text-xs font-bold uppercase text-tinta-suave"><%= esVentas ? 'Vendedor' : 'Responsable mov.' %></span><strong><%= etiquetasFiltros.vendedor %></strong></div>
-        </section>
+        <p class="mt-4 border-b border-linea pb-3 text-xs text-tinta-suave cifra">
+            <strong class="text-tinta">Período:</strong> <%= filtros.desde %> al <%= filtros.hasta %>
+            · <strong class="text-tinta">Categoría:</strong> <%= etiquetasFiltros.categoria %>
+            · <strong class="text-tinta">Producto:</strong> <%= etiquetasFiltros.producto %>
+            · <strong class="text-tinta"><%= esVentas ? 'Vendedor' : 'Responsable mov.' %>:</strong> <%= etiquetasFiltros.vendedor %>
+        </p>
 
         <% if (esVentas) { %>
             <section class="mt-6">
                 <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">1. Resumen general y desglose fiscal</h2>
-                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Pedidos</p><p class="titular text-xl cifra"><%= datos.resumen.pedidos %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Unidades</p><p class="titular text-xl cifra"><%= datos.resumen.unidades %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Subtotal neto</p><p class="titular text-xl cifra"><%= h.formatUsd(datos.resumen.monto_lineas) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">IVA + IGTF</p><p class="titular text-lg cifra"><%= h.formatUsd(datos.resumen.facturado.iva) %> / <%= h.formatUsd(datos.resumen.facturado.igtf) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Facturado USD</p><p class="titular text-xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.facturado.total) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Facturado Bs.</p><p class="titular text-lg cifra"><%= h.formatBs(datos.resumen.facturado.total_bs) %></p></div>
-                </div>
+                <table class="mt-2 w-full border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
+                            <th class="py-2 pr-2">Indicador</th>
+                            <th class="py-2 text-right">Valor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-linea">
+                        <tr><td class="py-2 pr-2 font-semibold">Pedidos confirmados</td><td class="py-2 text-right cifra"><%= datos.resumen.pedidos %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Unidades vendidas</td><td class="py-2 text-right cifra"><%= datos.resumen.unidades %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Subtotal neto</td><td class="py-2 text-right cifra"><%= h.formatUsd(datos.resumen.monto_lineas) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">IVA / IGTF</td><td class="py-2 text-right cifra"><%= h.formatUsd(datos.resumen.facturado.iva) %> / <%= h.formatUsd(datos.resumen.facturado.igtf) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Total facturado USD</td><td class="py-2 text-right font-bold text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.facturado.total) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Total facturado Bs.</td><td class="py-2 text-right font-bold cifra"><%= h.formatBs(datos.resumen.facturado.total_bs) %></td></tr>
+                    </tbody>
+                </table>
             </section>
 
             <section class="mt-7 grid gap-6 md:grid-cols-2">
@@ -128,7 +142,44 @@ const etiquetaTipo = esVentas ? 'Reporte administrativo · Ventas' : (esCompras 
             </section>
 
             <section class="mt-7">
-                <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">4. Detalle completo de ventas (<%= datos.filas.length %> líneas)</h2>
+                <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">4. Cierre de caja por método de pago</h2>
+                <table class="mt-2 w-full border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
+                            <th class="py-2 pr-2">Método</th>
+                            <th class="py-2 pr-2">Moneda</th>
+                            <th class="py-2 text-right">Verif.</th>
+                            <th class="py-2 text-right">Monto orig.</th>
+                            <th class="py-2 text-right">Verificado USD</th>
+                            <th class="py-2 text-right">Por verif. USD</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-linea">
+                        <% if (datos.resumen.cierre_metodos.length === 0) { %>
+                            <tr><td colspan="6" class="py-4 text-center text-tinta-suave">Sin cobros registrados en este período.</td></tr>
+                        <% } else { %>
+                            <% for (const m of datos.resumen.cierre_metodos) { %>
+                                <tr>
+                                    <td class="py-2 pr-2 font-semibold"><%= m.nombre %></td>
+                                    <td class="py-2 pr-2"><%= m.moneda %></td>
+                                    <td class="py-2 text-right cifra"><%= m.verificados %></td>
+                                    <td class="py-2 text-right cifra"><%= m.moneda === 'USD' ? h.formatUsd(m.monto_orig_verificado) : h.formatBs(m.monto_orig_verificado) %></td>
+                                    <td class="py-2 text-right font-bold cifra"><%= h.formatUsd(m.monto_usd_verificado) %></td>
+                                    <td class="py-2 text-right cifra"><%= h.formatUsd(m.monto_usd_por_verificar) %></td>
+                                </tr>
+                            <% } %>
+                            <tr class="border-t-2 border-tinta bg-agua/50 font-bold">
+                                <td colspan="4" class="py-2 pr-2 text-right uppercase text-xs">Total cobrado</td>
+                                <td class="py-2 text-right text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.total_cobrado_usd) %></td>
+                                <td class="py-2 text-right cifra"><%= h.formatUsd(datos.resumen.total_por_verificar_usd) %></td>
+                            </tr>
+                        <% } %>
+                    </tbody>
+                </table>
+            </section>
+
+            <section class="mt-7">
+                <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">5. Detalle completo de ventas (<%= datos.filas.length %> líneas)</h2>
                 <table class="mt-2 w-full border-collapse text-xs sm:text-sm">
                     <thead>
                         <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
@@ -171,14 +222,22 @@ const etiquetaTipo = esVentas ? 'Reporte administrativo · Ventas' : (esCompras 
         <% } else if (esCompras) { %>
             <section class="mt-6">
                 <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">1. Resumen de compras y recepciones</h2>
-                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Recepciones</p><p class="titular text-xl cifra"><%= datos.resumen.recepciones %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Und. ingresadas</p><p class="titular text-xl text-sabana cifra">+<%= datos.resumen.unidades_ingresadas %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Valor reposición</p><p class="titular text-lg text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_entradas_usd) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Compras en línea</p><p class="titular text-xl cifra"><%= datos.resumen.compras_linea %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Total en línea USD</p><p class="titular text-lg text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.total_linea_usd) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Cobrado en línea</p><p class="titular text-lg cifra"><%= h.formatUsd(datos.resumen.cobrado_linea_usd) %></p></div>
-                </div>
+                <table class="mt-2 w-full border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
+                            <th class="py-2 pr-2">Indicador</th>
+                            <th class="py-2 text-right">Valor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-linea">
+                        <tr><td class="py-2 pr-2 font-semibold">Recepciones de mercancía</td><td class="py-2 text-right cifra"><%= datos.resumen.recepciones %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Unidades ingresadas</td><td class="py-2 text-right font-bold text-sabana cifra">+<%= datos.resumen.unidades_ingresadas %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Valor de reposición estimado</td><td class="py-2 text-right font-bold text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_entradas_usd) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Compras en línea (portal)</td><td class="py-2 text-right cifra"><%= datos.resumen.compras_linea %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Total comprado en línea USD</td><td class="py-2 text-right font-bold text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.total_linea_usd) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Cobrado verificado en línea USD</td><td class="py-2 text-right font-bold cifra"><%= h.formatUsd(datos.resumen.cobrado_linea_usd) %></td></tr>
+                    </tbody>
+                </table>
             </section>
 
             <section class="mt-7">
@@ -267,16 +326,23 @@ const etiquetaTipo = esVentas ? 'Reporte administrativo · Ventas' : (esCompras 
         <% } else { %>
             <section class="mt-6">
                 <h2 class="text-sm font-extrabold uppercase tracking-wider text-rialto">1. Resumen de inventario y movimientos</h2>
-                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Productos activos</p><p class="titular text-xl cifra"><%= datos.resumen.productos %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Unidades en stock</p><p class="titular text-xl cifra"><%= datos.resumen.unidades %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Valorización total</p><p class="titular text-xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_venta) %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Bajo stock / Agotados</p><p class="titular text-xl cifra"><%= datos.resumen.bajo %> / <%= datos.resumen.agotados %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Movimientos</p><p class="titular text-xl cifra"><%= datos.resumen.movimientos %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Entradas</p><p class="titular text-xl text-sabana cifra">+<%= datos.resumen.entradas %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Salidas</p><p class="titular text-xl text-coral-tinta cifra">-<%= datos.resumen.salidas %></p></div>
-                    <div class="rounded-[8px] border border-linea p-3"><p class="text-xs text-tinta-suave">Ajuste neto / Baja rot.</p><p class="titular text-lg cifra"><%= datos.resumen.ajuste_neto >= 0 ? '+' : '' %><%= datos.resumen.ajuste_neto %> / <%= datos.resumen.baja_rotacion.length %></p></div>
-                </div>
+                <table class="mt-2 w-full border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b-2 border-tinta text-left text-xs uppercase text-tinta-suave">
+                            <th class="py-2 pr-2">Indicador</th>
+                            <th class="py-2 text-right">Valor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-linea">
+                        <tr><td class="py-2 pr-2 font-semibold">Productos activos</td><td class="py-2 text-right cifra"><%= datos.resumen.productos %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Unidades totales en stock</td><td class="py-2 text-right cifra"><%= datos.resumen.unidades %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Valorización total USD</td><td class="py-2 text-right font-bold text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.valor_venta) %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Bajo stock / Agotados</td><td class="py-2 text-right cifra"><%= datos.resumen.bajo %> / <%= datos.resumen.agotados %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Movimientos en el período</td><td class="py-2 text-right cifra"><%= datos.resumen.movimientos %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Entradas / Salidas (unidades)</td><td class="py-2 text-right cifra">+<%= datos.resumen.entradas %> / -<%= datos.resumen.salidas %></td></tr>
+                        <tr><td class="py-2 pr-2 font-semibold">Ajuste neto / Baja rotación</td><td class="py-2 text-right cifra"><%= datos.resumen.ajuste_neto >= 0 ? '+' : '' %><%= datos.resumen.ajuste_neto %> / <%= datos.resumen.baja_rotacion.length %></td></tr>
+                    </tbody>
+                </table>
             </section>
 
             <section class="mt-7">

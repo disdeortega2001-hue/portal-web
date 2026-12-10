@@ -1,14 +1,23 @@
 <%- include('../../partials/layout-top', { titulo: cliente.nombre }) %>
+<%
+const puedeAdmin = db.puedeAdministrar(usuario);
+const notasCli = cliente.notas || [];
+const btnEliminarHtml = puedeAdmin
+  ? `<form method="POST" action="/gestion/clientes/${cliente.id}?_method=DELETE" data-confirmar="¿Eliminar permanentemente el registro de ${h.escapeHtml(cliente.nombre)} (${h.escapeHtml(cliente.identificacion)})?">
+       <button class="btn btn-linea !border-coral-tinta !text-coral-tinta">${h.iconSvg('papelera', 'size-4')} Eliminar cliente</button>
+     </form>`
+  : '';
+%>
 <%- include('../../partials/encabezado', {
     volver: '/gestion/clientes',
     volverTexto: 'Clientes',
     titulo: cliente.nombre,
     subtituloHtml: `<span class="cifra">${h.escapeHtml(cliente.identificacion)} · ${h.escapeHtml(cliente.telefono)}</span>`,
-    accionesHtml: `<div class="flex flex-wrap gap-2"><a href="/gestion/pedidos/nuevo?cliente_id=${cliente.id}" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a><a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a></div>`
+    accionesHtml: `<div class="flex flex-wrap gap-2"><a href="/gestion/pedidos/nuevo?cliente_id=${cliente.id}" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a><a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a>${btnEliminarHtml}</div>`
 }) %>
 
-<div class="grid gap-6 lg:grid-cols-3">
-    <div class="lobulo p-5 space-y-2 lg:col-span-1">
+<div class="grid gap-6 xl:grid-cols-3">
+    <div class="lobulo min-w-0 p-5 space-y-2 break-words xl:col-span-1">
         <h2 class="seccion-titulo">Ficha</h2>
         <p class="text-sm"><strong>Dirección:</strong> <%= cliente.direccion %></p>
         <p class="text-sm"><strong>Correo:</strong> <%= cliente.correo || 'Sin correo' %></p>
@@ -18,29 +27,116 @@
             <p class="text-sm cifra"><strong>Deuda actual:</strong> <%= h.formatUsd(db.deudaCreditoUsd(cliente.id)) %></p>
             <p class="text-sm cifra"><strong>Límite:</strong> <%= cliente.limite_credito ? h.formatUsd(cliente.limite_credito) : 'Sin límite' %> (<%= cliente.plazo_credito_dias %> días)</p>
         <% } %>
+        <div class="border-t border-linea pt-2 mt-2 space-y-1 text-sm">
+            <p class="cifra"><strong>Registrado:</strong> <%= h.formatFecha(cliente.createdAt) %></p>
+            <p class="cifra"><strong>Última actividad:</strong> <%= h.formatFecha(db.ultimaActividadCliente(cliente)) %></p>
+            <p><strong>Retención (5 meses):</strong> <%= retencion.elegible ? 'Elegible para depuración (+5 meses inactivo)' : retencion.motivo %></p>
+        </div>
     </div>
 
-    <div class="lobulo overflow-hidden lg:col-span-2">
+    <div class="lobulo min-w-0 xl:col-span-2">
         <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Historial de pedidos</h2></div>
-        <table class="tabla">
-            <thead><tr><th>Pedido</th><th>Fecha</th><th class="text-right">Total</th><th>Estado</th><th>Pago</th></tr></thead>
-            <tbody>
-                <% if (pedidos.length === 0) { %>
-                    <tr><td colspan="5" class="apoyo py-6 text-center">Sin pedidos aún.</td></tr>
-                <% } else { %>
-                    <% for (const ped of pedidos) { %>
-                        <tr>
-                            <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
-                            <td class="cifra"><%= h.formatFecha(ped.fecha) %></td>
-                            <td class="text-right font-bold cifra"><%= h.formatUsd(ped.total) %></td>
-                            <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
-                            <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>
-                        </tr>
+        <div class="overflow-x-auto">
+            <table class="tabla">
+                <thead><tr><th>Pedido</th><th>Fecha</th><th class="text-right">Total</th><th>Estado</th><th>Pago</th></tr></thead>
+                <tbody>
+                    <% if (pedidos.length === 0) { %>
+                        <tr><td colspan="5" class="apoyo py-6 text-center">Sin pedidos aún.</td></tr>
+                    <% } else { %>
+                        <% for (const ped of pedidos) { %>
+                            <tr>
+                                <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra whitespace-nowrap"><%= ped.codigo %></a></td>
+                                <td class="cifra whitespace-nowrap"><%= h.formatFecha(ped.fecha) %></td>
+                                <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(ped.total) %></td>
+                                <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
+                                <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>
+                            </tr>
+                        <% } %>
                     <% } %>
-                <% } %>
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
+
+<section class="lobulo mt-6 p-5 space-y-5" aria-labelledby="t-notas-cliente">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-linea pb-3">
+        <div>
+            <h2 id="t-notas-cliente" class="seccion-titulo">Notas internas y alertas del cliente</h2>
+            <p class="apoyo text-sm">Observaciones visibles únicamente para el equipo de tienda (nunca para el cliente).</p>
+        </div>
+        <span class="estado <%= notasCli.some(n => h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.alerta) ? 'estado-agotado' : 'estado-info' %>">
+            <%= notasCli.length %> <%= notasCli.length === 1 ? 'nota' : 'notas' %>
+        </span>
+    </div>
+
+    <% if (puedeAdmin) { %>
+        <form method="POST" action="/gestion/clientes/<%= cliente.id %>/notas" class="space-y-4 rounded-[8px] border border-linea bg-agua/50 p-4"
+              x-data="{ categoria: 'impago', texto: '' }">
+            <div>
+                <p class="etiqueta">Ejemplos rápidos (solo Administración / Dirección)</p>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-linea btn-mini"
+                            @click="categoria = 'impago'; texto = 'No pagó pedido o dejó saldo pendiente sin reportar.'">No pagó</button>
+                    <button type="button" class="btn btn-linea btn-mini"
+                            @click="categoria = 'comportamiento'; texto = 'Tuvo mal comportamiento o trato inadecuado con el empleado.'">Mal comportamiento con empleado</button>
+                    <button type="button" class="btn btn-linea btn-mini"
+                            @click="categoria = 'devoluciones'; texto = 'Regresa mucho la mercancía o solicita cambios frecuentes.'">Regresa mucho la mercancía</button>
+                    <button type="button" class="btn btn-linea btn-mini"
+                            @click="categoria = 'general'; texto = ''">Nota general</button>
+                </div>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-3">
+                <div>
+                    <label for="nota-categoria" class="etiqueta">Tipo de nota *</label>
+                    <select id="nota-categoria" name="categoria" x-model="categoria" class="campo">
+                        <option value="impago">No pagó / Morosidad</option>
+                        <option value="comportamiento">Mal comportamiento</option>
+                        <option value="devoluciones">Devoluciones frecuentes</option>
+                        <option value="general">Nota general</option>
+                    </select>
+                </div>
+                <div class="sm:col-span-2">
+                    <label for="nota-texto" class="etiqueta">Detalle de la nota *</label>
+                    <textarea id="nota-texto" name="texto" x-model="texto" rows="2" class="campo" required minlength="3" maxlength="500"
+                              placeholder="Describe el incidente u observación interna (3 a 500 caracteres)…"></textarea>
+                </div>
+            </div>
+            <div class="flex justify-end">
+                <button class="btn btn-sol btn-mini"><%- h.iconSvg('mas', 'size-4') %> Guardar nota</button>
+            </div>
+        </form>
+    <% } %>
+
+    <% if (notasCli.length === 0) { %>
+        <p class="apoyo text-sm">Este cliente no tiene notas ni alertas registradas.</p>
+    <% } else { %>
+        <ul class="divide-y divide-linea">
+            <% for (const n of notasCli) { %>
+                <%
+                  const meta = h.CATEGORIAS_NOTA_CLIENTE[n.categoria] || h.CATEGORIAS_NOTA_CLIENTE.general;
+                  const claseEstado = n.categoria === 'impago' || n.categoria === 'comportamiento'
+                    ? 'estado-agotado'
+                    : (n.categoria === 'devoluciones' ? 'estado-bajo' : 'estado-info');
+                %>
+                <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="estado <%= claseEstado %>"><%= meta.etiqueta %></span>
+                            <span class="apoyo text-xs cifra"><%= h.formatFechaHora(n.fecha) %> · Por <%= n.autor_nombre %></span>
+                        </div>
+                        <p class="text-sm font-medium"><%= n.texto %></p>
+                    </div>
+                    <% if (puedeAdmin) { %>
+                        <form method="POST" action="/gestion/clientes/<%= cliente.id %>/notas/<%= n.id %>?_method=DELETE"
+                              data-confirmar="¿Eliminar esta nota interna del cliente?">
+                            <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta shrink-0">Quitar</button>
+                        </form>
+                    <% } %>
+                </li>
+            <% } %>
+        </ul>
+    <% } %>
+</section>
 
 <%- include('../../partials/layout-bottom') %>

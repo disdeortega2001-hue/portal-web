@@ -1,5 +1,5 @@
 import { db } from '../store/db.ts';
-import { formatDateInput, formatFechaHora } from './helpers.ts';
+import { formatDateInput, formatFecha, formatFechaHora, METODOS_PAGO } from './helpers.ts';
 
 export function metricasTablero() {
   const ahora = new Date();
@@ -57,22 +57,98 @@ export function metricasTablero() {
     .sort((a, b) => b.unidades - a.unidades)
     .slice(0, 5);
 
-  // Serie ventas 30 días
+  // Serie ventas 30 días + detalle diario enriquecido
   const DIAS = 30;
-  const porDia = new Map<string, number>();
   const desde30 = new Date(hoyInicio.getTime() - (DIAS - 1) * 86400000);
+  const pedidosPorDia = new Map<string, typeof confirmados>();
   for (const ped of confirmados) {
     if (ped.fecha_confirmacion! < desde30) continue;
     const key = formatDateInput(ped.fecha_confirmacion!);
-    porDia.set(key, Math.round(((porDia.get(key) || 0) + ped.total) * 100) / 100);
+    const lista = pedidosPorDia.get(key) || [];
+    lista.push(ped);
+    pedidosPorDia.set(key, lista);
   }
+
   const etiquetas: string[] = [];
   const valores: number[] = [];
+  const detalleDias: Array<{
+    fecha: string;
+    etiqueta: string;
+    pedidos: number;
+    pedidos_codigos: string[];
+    clientes: string[];
+    vendedores: string[];
+    productos: string[];
+    unidades: number;
+    metodos: string[];
+    total_bs: number;
+    total_usd: number;
+  }> = [];
+
+  const etiquetaMetodo = (clave: string | null, aCredito: boolean): string => {
+    if (aCredito) return 'Crédito';
+    if (!clave) return 'Por definir';
+    if (clave === 'efectivo') return 'Efectivo USD';
+    if (clave === 'punto_venta') return 'Punto de venta';
+    if (clave === 'transferencia') return 'Transferencia';
+    return METODOS_PAGO[clave]?.nombre || clave;
+  };
+
   for (let i = 0; i < DIAS; i++) {
     const d = new Date(desde30.getTime() + i * 86400000);
     const key = formatDateInput(d);
-    etiquetas.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
-    valores.push(porDia.get(key) || 0);
+    const etiqueta = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const lista = pedidosPorDia.get(key) || [];
+
+    const totalUsd = Math.round(lista.reduce((s, p) => s + p.total, 0) * 100) / 100;
+    const totalBs = Math.round(lista.reduce((s, p) => s + p.total_bs, 0) * 100) / 100;
+
+    const codigos = lista.map((p) => p.codigo);
+    const clientesSet = new Set<string>();
+    const vendedoresSet = new Set<string>();
+    const metodosSet = new Set<string>();
+    const prodsDia = new Map<number, { nombre: string; cantidad: number }>();
+    let unidades = 0;
+
+    for (const ped of lista) {
+      clientesSet.add(db.clienteSeguro(ped.id_cliente).nombre);
+      const vend = ped.id_usuario ? db.usuarios.find((u) => u.id === ped.id_usuario)?.nombre : null;
+      vendedoresSet.add(vend || (ped.origen === 'portal' ? 'Portal' : 'Tienda'));
+
+      const pagosVerif = db.pagosDePedido(ped.id).filter((pg) => pg.estado === 'verificado');
+      if (pagosVerif.length > 0) {
+        for (const pg of pagosVerif) {
+          metodosSet.add(etiquetaMetodo(pg.metodo, false));
+        }
+      } else {
+        metodosSet.add(etiquetaMetodo(ped.metodo_pago, ped.a_credito));
+      }
+
+      for (const det of db.detallesDePedido(ped.id)) {
+        unidades += det.cantidad;
+        const prev = prodsDia.get(det.id_producto) || { nombre: det.producto.nombre, cantidad: 0 };
+        prev.cantidad += det.cantidad;
+        prodsDia.set(det.id_producto, prev);
+      }
+    }
+
+    const productosResumen = Array.from(prodsDia.values()).map((x) => `${x.cantidad}× ${x.nombre}`);
+
+    etiquetas.push(etiqueta);
+    valores.push(totalUsd);
+    detalleDias.push({
+      fecha: formatFecha(d),
+      etiqueta,
+      pedidos: lista.length,
+      pedidos_codigos: codigos,
+      clientes: Array.from(clientesSet),
+      vendedores: Array.from(vendedoresSet),
+      productos: productosResumen,
+      unidades,
+      metodos: Array.from(metodosSet),
+      total_bs: totalBs,
+      total_usd: totalUsd,
+    });
   }
 
   return {
@@ -91,6 +167,7 @@ export function metricasTablero() {
     },
     mas_vendidos: masVendidos,
     serie_ventas: { etiquetas, valores },
+    detalle_dias: detalleDias,
     actualizado: formatFechaHora(ahora),
   };
 }
@@ -193,6 +270,77 @@ export function generarReporteVentas(filtros: {
 
   filas.sort((a, b) => b.fecha_confirmacion.getTime() - a.fecha_confirmacion.getTime());
 
+  // Cierre de caja por método de pago en el período (filtrado opcionalmente por vendedor/producto/categoría)
+  const metMap = new Map<
+    string,
+    {
+      metodo: string;
+      nombre: string;
+      moneda: string;
+      verificados: number;
+      monto_orig_verificado: number;
+      monto_usd_verificado: number;
+      por_verificar: number;
+      monto_usd_por_verificar: number;
+    }
+  >();
+  for (const [clave, def] of Object.entries(METODOS_PAGO)) {
+    metMap.set(clave, {
+      metodo: clave,
+      nombre: def.nombre,
+      moneda: def.moneda,
+      verificados: 0,
+      monto_orig_verificado: 0,
+      monto_usd_verificado: 0,
+      por_verificar: 0,
+      monto_usd_por_verificar: 0,
+    });
+  }
+
+  let totalCobradoUsd = 0;
+  let totalPorVerificarUsd = 0;
+  const hayFiltroCatalogo = Boolean(filtros.id_producto || filtros.id_categoria);
+
+  for (const pago of db.pagos) {
+    if (pago.estado === 'rechazado') continue;
+    if (pago.fecha_pago < desde || pago.fecha_pago > hasta) continue;
+    const ped = db.pedidos.find((p) => p.id === pago.id_pedido && !p.deletedAt);
+    if (!ped || ped.estado === 'anulado') continue;
+    if (filtros.id_vendedor) {
+      const esDelVendedor = ped.id_usuario === filtros.id_vendedor || pago.id_usuario_registro === filtros.id_vendedor;
+      if (!esDelVendedor) continue;
+    }
+    if (hayFiltroCatalogo && !pedidosIncluidos.has(ped.id)) continue;
+
+    const def = METODOS_PAGO[pago.metodo];
+    const entry = metMap.get(pago.metodo) || {
+      metodo: pago.metodo,
+      nombre: def?.nombre || pago.metodo,
+      moneda: pago.moneda,
+      verificados: 0,
+      monto_orig_verificado: 0,
+      monto_usd_verificado: 0,
+      por_verificar: 0,
+      monto_usd_por_verificar: 0,
+    };
+
+    if (pago.estado === 'verificado') {
+      entry.verificados += 1;
+      entry.monto_orig_verificado = Math.round((entry.monto_orig_verificado + pago.monto) * 100) / 100;
+      entry.monto_usd_verificado = Math.round((entry.monto_usd_verificado + pago.monto_usd) * 100) / 100;
+      totalCobradoUsd = Math.round((totalCobradoUsd + pago.monto_usd) * 100) / 100;
+    } else if (pago.estado === 'por_verificar') {
+      entry.por_verificar += 1;
+      entry.monto_usd_por_verificar = Math.round((entry.monto_usd_por_verificar + pago.monto_usd) * 100) / 100;
+      totalPorVerificarUsd = Math.round((totalPorVerificarUsd + pago.monto_usd) * 100) / 100;
+    }
+    metMap.set(pago.metodo, entry);
+  }
+
+  const cierreMetodos = Array.from(metMap.values()).filter(
+    (m) => m.verificados > 0 || m.por_verificar > 0
+  );
+
   return {
     tipo: 'ventas' as const,
     filas,
@@ -208,6 +356,9 @@ export function generarReporteVentas(filtros: {
         total: Math.round(totalFact * 100) / 100,
         total_bs: Math.round(totalBs * 100) / 100,
       },
+      cierre_metodos: cierreMetodos,
+      total_cobrado_usd: totalCobradoUsd,
+      total_por_verificar_usd: totalPorVerificarUsd,
       por_vendedor: Array.from(vendMap.values())
         .map((v) => ({ nombre: v.nombre, pedidos: v.pedidos.size, total_vendido: v.total_vendido }))
         .sort((a, b) => b.total_vendido - a.total_vendido),

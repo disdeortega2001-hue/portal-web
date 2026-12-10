@@ -84,6 +84,32 @@ export const OPCIONES_CREDITO = {
   },
 };
 
+export const CATEGORIAS_NOTA_CLIENTE: Record<
+  'impago' | 'comportamiento' | 'devoluciones' | 'general',
+  { etiqueta: string; ejemplo: string; alerta: boolean }
+> = {
+  impago: {
+    etiqueta: 'No pagó / Morosidad',
+    ejemplo: 'No pagó pedido o dejó saldo pendiente sin reportar.',
+    alerta: true,
+  },
+  comportamiento: {
+    etiqueta: 'Mal comportamiento',
+    ejemplo: 'Tuvo mal comportamiento o trato inadecuado con el personal.',
+    alerta: true,
+  },
+  devoluciones: {
+    etiqueta: 'Devoluciones frecuentes',
+    ejemplo: 'Regresa mucho la mercancía o solicita cambios constantes.',
+    alerta: true,
+  },
+  general: {
+    etiqueta: 'Nota general',
+    ejemplo: 'Observación administrativa o comercial sobre el cliente.',
+    alerta: false,
+  },
+};
+
 export function formatNumVe(v: number | string, decimals = 2): string {
   const num = Number(v || 0);
   return num.toLocaleString('es-VE', {
@@ -142,6 +168,11 @@ export function nl2brEscaped(str: string | null | undefined): string {
 
 export function primerNombre(nombre: string | null | undefined): string {
   return String(nombre ?? '').trim().split(/\s+/)[0] || '';
+}
+
+export function esCorreoPermitido(correo: string | null | undefined): boolean {
+  const limpio = String(correo ?? '').trim().toLowerCase();
+  return /^[^\s@]+@(gmail|hotmail)\.com$/.test(limpio);
 }
 
 export function normalizarTelefonoVe(telefono: string | null | undefined): string | null {

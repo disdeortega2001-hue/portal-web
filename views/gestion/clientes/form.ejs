@@ -11,11 +11,19 @@ const volverDestino = (typeof volver !== 'undefined' && volver) ? volver : (esNu
     titulo: esNuevo ? 'Nuevo cliente' : `Editar: ${cliente.nombre}`
 }) %>
 
+<% const fiscalBloqueado = typeof bloquearFiscal !== 'undefined' && Boolean(bloquearFiscal); %>
 <form method="POST" action="<%= esNuevo ? '/gestion/clientes' : `/gestion/clientes/${cliente.id}?_method=PUT` %>" class="lobulo needs-validation max-w-2xl space-y-5 p-6 sm:p-8" novalidate>
     <% if (esNuevo && typeof volver !== 'undefined' && volver) { %>
         <input type="hidden" name="volver" value="<%= volver %>">
     <% } %>
+    <% if (fiscalBloqueado) { %>
+        <div class="aviso aviso-info" role="status">
+            <%- h.iconSvg('escudo', 'mt-0.5 size-5 shrink-0') %>
+            <div><strong>Identidad fiscal protegida.</strong> Este cliente ya posee ventas confirmadas o crédito; puedes actualizar teléfono, correo y dirección, pero solo Administración puede modificar la cédula/RIF o razón social.</div>
+        </div>
+    <% } %>
     <%- include('../../partials/campos-cliente', {
+        bloquearFiscal: fiscalBloqueado,
         recordado: cliente ? {
             tipo_identificacion: tipoId || 'V',
             numero_identificacion: idResto.replace(/\D/g, ''),

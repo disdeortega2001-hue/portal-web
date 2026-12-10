@@ -30,7 +30,7 @@ const modoInicial = oldVals.modo === 'solicitud' ? 'solicitud' : 'codigo';
         </div>
         <div>
             <label for="usuario_cod" class="etiqueta">Cédula, RIF o correo *</label>
-            <input type="text" id="usuario_cod" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required placeholder="Ej. V-26450118 o usuario@rialto7.com">
+            <input type="text" id="usuario_cod" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required placeholder="Ej. V-26450118 o nombre@correo.com">
             <p class="error-campo"><%= errs.usuario || 'Ingresa tu cédula, RIF o correo.' %></p>
         </div>
         <div>
@@ -54,11 +54,11 @@ const modoInicial = oldVals.modo === 'solicitud' ? 'solicitud' : 'codigo';
     <form x-show="modo === 'solicitud'" x-cloak method="POST" action="/recuperar-contrasena" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
         <div class="aviso aviso-info" role="status">
             <%- h.iconSvg('info', 'mt-0.5 size-5 shrink-0') %>
-            <p class="text-sm"><strong>¿Eres personal de Rialto 7?</strong> Registra tu correo aquí y el <strong>Directivo</strong> podrá asignarte una clave temporal en <em>Administración → Usuarios</em>.</p>
+            <p class="text-sm"><strong>¿Eres personal de Rialto 7?</strong> Registra tu correo aquí. El <strong>Directivo</strong> podrá habilitar tu acceso y asignarte una clave temporal en <em>Administración → Usuarios</em>.</p>
         </div>
         <div>
             <label for="usuario" class="etiqueta">Cédula, RIF o correo *</label>
-            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo" required placeholder="Ej. V-12345678 o usuario@rialto7.com">
+            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo" required placeholder="Ej. V-12345678 o nombre@correo.com">
             <p class="error-campo">Ingresa tu cédula, RIF o correo registrado.</p>
         </div>
         <button class="btn btn-tierra btn-grande w-full">Registrar solicitud <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>

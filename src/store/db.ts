@@ -4,12 +4,14 @@ import { METODOS_PAGO, OPCIONES_CREDITO } from '../services/helpers.ts';
 import { programarGuardado, type PersistedSnapshot } from './persistencia.ts';
 import type {
   Categoria,
+  CategoriaNotaCliente,
   Cliente,
   ConfigEntry,
   Cotizacion,
   DetalleCotizacion,
   DetallePedido,
   MovimientoInventario,
+  NotaCliente,
   Pago,
   Pedido,
   Producto,
@@ -39,6 +41,7 @@ class Store {
     categoria: 1,
     producto: 1,
     cliente: 1,
+    notaCliente: 1,
     cotizacion: 1,
     detCot: 1,
     pedido: 1,
@@ -97,12 +100,6 @@ class Store {
     if (Array.isArray(snap.productos)) {
       this.productos = (snap.productos as Producto[]).map((p) => ({ ...p, deletedAt: asOptDate(p.deletedAt) }));
     }
-    if (Array.isArray(snap.clientes)) {
-      this.clientes = (snap.clientes as Cliente[]).map((c) => ({
-        ...c,
-        solicitud_vinculacion_en: asOptDate(c.solicitud_vinculacion_en),
-      }));
-    }
     if (Array.isArray(snap.cotizaciones)) {
       this.cotizaciones = (snap.cotizaciones as Cotizacion[]).map((c) => ({ ...c, fecha: asDate(c.fecha) }));
     }
@@ -131,6 +128,32 @@ class Store {
         verificado_en: asOptDate(p.verificado_en),
       }));
     }
+    if (Array.isArray(snap.clientes)) {
+      this.clientes = (snap.clientes as Cliente[]).map((c) => {
+        const notas: NotaCliente[] = Array.isArray(c.notas)
+          ? c.notas.map((n) => ({
+              ...n,
+              fecha: asDate(n.fecha),
+              categoria: (['general', 'impago', 'comportamiento', 'devoluciones'].includes(String(n.categoria))
+                ? n.categoria
+                : 'general') as CategoriaNotaCliente,
+            }))
+          : [];
+        const fechasRelacionadas = [
+          ...this.pedidos.filter((p) => p.id_cliente === c.id).map((p) => p.fecha.getTime()),
+          ...this.cotizaciones.filter((q) => q.id_cliente === c.id).map((q) => q.fecha.getTime()),
+        ];
+        const minRel = fechasRelacionadas.length > 0 ? new Date(Math.min(...fechasRelacionadas)) : new Date();
+        const maxRel = fechasRelacionadas.length > 0 ? new Date(Math.max(...fechasRelacionadas)) : minRel;
+        return {
+          ...c,
+          solicitud_vinculacion_en: asOptDate(c.solicitud_vinculacion_en),
+          notas,
+          createdAt: c.createdAt ? asDate(c.createdAt) : minRel,
+          updatedAt: c.updatedAt ? asDate(c.updatedAt) : maxRel,
+        };
+      });
+    }
     if (Array.isArray(snap.movimientos)) {
       this.movimientos = (snap.movimientos as MovimientoInventario[]).map((m) => ({ ...m, fecha: asDate(m.fecha) }));
     }
@@ -150,11 +173,16 @@ class Store {
     }
 
     const s = snap.seq || {};
+    const maxNotaId = this.clientes.reduce(
+      (m, c) => Math.max(m, ...(c.notas || []).map((n) => Number(n.id) || 0)),
+      0
+    );
     this.seq = {
       usuario: Math.max(Number(s.usuario || 1), maxId(this.usuarios) + 1),
       categoria: Math.max(Number(s.categoria || 1), maxId(this.categorias) + 1),
       producto: Math.max(Number(s.producto || 1), maxId(this.productos) + 1),
       cliente: Math.max(Number(s.cliente || 1), maxId(this.clientes) + 1),
+      notaCliente: Math.max(Number(s.notaCliente || 1), maxNotaId + 1),
       cotizacion: Math.max(Number(s.cotizacion || 1), maxId(this.cotizaciones) + 1),
       detCot: Math.max(Number(s.detCot || 1), maxId(this.detalleCotizaciones) + 1),
       pedido: Math.max(Number(s.pedido || 1), maxId(this.pedidos) + 1),
@@ -164,6 +192,55 @@ class Store {
       rep: Math.max(Number(s.rep || 1), maxId(this.reportes) + 1),
       reg: Math.max(Number(s.reg || 1), maxId(this.registros) + 1),
     };
+    this.asegurarDatosPagoPorDefecto();
+    this.asegurarUsuarioAdmin();
+  }
+
+  private asegurarUsuarioAdmin(date = new Date()): void {
+    const existente = this.usuarios.find(
+      (u) => u.rol === 'admin' || u.correo.toLowerCase() === 'admin@gmail.com'
+    );
+    if (existente) {
+      existente.rol = 'admin';
+      existente.estado = 'activo';
+      if (!existente.cedula) existente.cedula = 'admin';
+      return;
+    }
+    const nuevoId = Math.max(0, ...this.usuarios.map((u) => u.id)) + 1;
+    this.seq.usuario = Math.max(this.seq.usuario, nuevoId + 1);
+    this.usuarios.unshift({
+      id: nuevoId,
+      nombre: 'Administrador Maestro',
+      correo: 'admin@gmail.com',
+      contrasenaHash: bcrypt.hashSync('admin', 8),
+      rol: 'admin',
+      estado: 'activo',
+      cedula: 'admin',
+      cargo: 'Administrador Maestro de Respaldo',
+      departamento: 'Sistemas / Dirección',
+      fecha_ingreso: date,
+      notas: 'Cuenta maestra de emergencia para recuperación de accesos y contraseñas del personal.',
+      createdAt: date,
+    });
+  }
+
+  private asegurarDatosPagoPorDefecto(date = new Date()): void {
+    const defaults: Array<[string, string, string]> = [
+      ['pago_movil_banco', 'Banco de Venezuela (0102)', 'Banco receptor Pago Móvil'],
+      ['pago_movil_telefono', '0412-9477195', 'Teléfono Pago Móvil'],
+      ['pago_movil_documento', 'J-30294462-1', 'RIF / Cédula Pago Móvil'],
+      ['transferencia_banco', 'Banco de Venezuela (0102)', 'Banco receptor transferencia'],
+      ['transferencia_cuenta', '01020312450000184920', 'Número de cuenta bancaria (20 dígitos)'],
+      ['transferencia_titular', 'Inversiones Rialto 7 C.A.', 'Titular de la cuenta bancaria'],
+      ['transferencia_documento', 'J-30294462-1', 'RIF de la cuenta bancaria'],
+      ['zelle_correo', 'pagos@rialto7.com', 'Correo receptor Zelle'],
+      ['zelle_titular', 'Inversiones Rialto 7 C.A.', 'Titular cuenta Zelle'],
+    ];
+    for (const [clave, valor, descripcion] of defaults) {
+      if (!this.config.has(clave)) {
+        this.config.set(clave, { clave, valor, descripcion, updatedAt: date });
+      }
+    }
   }
 
   // ---- Config helpers ----
@@ -221,20 +298,25 @@ class Store {
 
   // ---- Role & User helpers ----
   esPersonal(u?: Usuario | null): boolean {
-    return Boolean(u && ['vendedor', 'administrativo', 'directivo'].includes(u.rol));
+    return Boolean(u && ['vendedor', 'administrativo', 'directivo', 'admin'].includes(u.rol));
   }
 
   puedeAdministrar(u?: Usuario | null): boolean {
-    return Boolean(u && ['administrativo', 'directivo'].includes(u.rol));
+    return Boolean(u && ['administrativo', 'directivo', 'admin'].includes(u.rol));
   }
 
   esDirectivo(u?: Usuario | null): boolean {
-    return Boolean(u && u.rol === 'directivo');
+    return Boolean(u && ['directivo', 'admin'].includes(u.rol));
+  }
+
+  esAdminMaestro(u?: Usuario | null): boolean {
+    return Boolean(u && u.rol === 'admin');
   }
 
   nombreRol(rol: RolUsuario): string {
     return (
       {
+        admin: 'Admin (Maestro)',
         directivo: 'Directivo',
         administrativo: 'Administrativo',
         vendedor: 'Vendedor',
@@ -277,7 +359,7 @@ class Store {
   reservadoDeProducto(idProducto: number): number {
     let total = 0;
     for (const ped of this.pedidos) {
-      if (ped.deletedAt || ped.estado !== 'pendiente' || ped.origen !== 'portal') continue;
+      if (ped.deletedAt || ped.estado !== 'pendiente') continue;
       for (const det of this.detallePedidos) {
         if (det.id_pedido === ped.id && det.id_producto === idProducto) {
           total += det.cantidad;
@@ -289,6 +371,43 @@ class Store {
 
   disponibleDeProducto(p: Producto): number {
     return Math.max(0, p.stock - this.reservadoDeProducto(p.id));
+  }
+
+  validarStockDisponible(
+    lineas: Array<{ id_producto: number; cantidad: number }>,
+    opciones: { exigirActivo?: boolean } = {}
+  ): void {
+    const req = new Map<number, number>();
+    for (const l of lineas) {
+      const cant = Math.floor(Number(l.cantidad));
+      if (!Number.isFinite(cant) || cant < 1) {
+        throw new Error('La cantidad de cada producto debe ser al menos 1 unidad.');
+      }
+      req.set(l.id_producto, (req.get(l.id_producto) || 0) + cant);
+    }
+    const errores: string[] = [];
+    for (const [idProd, cant] of req.entries()) {
+      const prod = this.productos.find((p) => p.id === idProd && !p.deletedAt);
+      if (!prod) {
+        errores.push(`Producto #${idProd} no encontrado o eliminado`);
+        continue;
+      }
+      if (opciones.exigirActivo && !prod.activo) {
+        errores.push(`${prod.codigo_fabrica} (${prod.nombre}) está inactivo`);
+        continue;
+      }
+      const disp = this.disponibleDeProducto(prod);
+      if (cant > disp) {
+        errores.push(
+          disp <= 0
+            ? `${prod.codigo_fabrica} (${prod.nombre}) está agotado o sin unidades disponibles (stock: ${prod.stock}, disponible: 0)`
+            : `${prod.codigo_fabrica} (${prod.nombre}): solicitado ${cant}, disponible ${disp}`
+        );
+      }
+    }
+    if (errores.length > 0) {
+      throw new Error('No se puede vender más de la existencia disponible. ' + errores.join('; ') + '.');
+    }
   }
 
   estadoStock(cantidad: number): 'agotado' | 'bajo' | 'disponible' {
@@ -385,6 +504,164 @@ class Store {
     return montoUsd <= disp + 0.005;
   }
 
+  // ---- Client helpers, Notes & 5-month retention ----
+  clienteSeguro(idCliente: number): {
+    id: number;
+    identificacion: string;
+    nombre: string;
+    telefono: string;
+    correo: string | null;
+    direccion: string;
+    eliminado: boolean;
+  } {
+    const cli = this.clientes.find((c) => c.id === idCliente);
+    if (cli) {
+      return {
+        id: cli.id,
+        identificacion: cli.identificacion,
+        nombre: cli.nombre,
+        telefono: cli.telefono,
+        correo: cli.correo,
+        direccion: cli.direccion,
+        eliminado: false,
+      };
+    }
+    return {
+      id: idCliente,
+      identificacion: '—',
+      nombre: 'Cliente eliminado',
+      telefono: '—',
+      correo: null,
+      direccion: 'Datos personales depurados',
+      eliminado: true,
+    };
+  }
+
+  ultimaActividadCliente(cli: Cliente): Date {
+    const timestamps: number[] = [];
+    if (cli.createdAt) timestamps.push(new Date(cli.createdAt).getTime());
+    if (cli.updatedAt) timestamps.push(new Date(cli.updatedAt).getTime());
+    if (cli.solicitud_vinculacion_en) timestamps.push(new Date(cli.solicitud_vinculacion_en).getTime());
+
+    for (const ped of this.pedidos) {
+      if (ped.id_cliente !== cli.id) continue;
+      timestamps.push(ped.fecha.getTime());
+      if (ped.fecha_confirmacion) timestamps.push(ped.fecha_confirmacion.getTime());
+      if (ped.entregado_en) timestamps.push(ped.entregado_en.getTime());
+      if (ped.devolucion_solicitada_en) timestamps.push(ped.devolucion_solicitada_en.getTime());
+      for (const pago of this.pagos) {
+        if (pago.id_pedido !== ped.id) continue;
+        timestamps.push(pago.fecha_pago.getTime());
+        if (pago.verificado_en) timestamps.push(pago.verificado_en.getTime());
+      }
+    }
+    for (const cot of this.cotizaciones) {
+      if (cot.id_cliente === cli.id) timestamps.push(cot.fecha.getTime());
+    }
+    const maxTs = timestamps.length > 0 ? Math.max(...timestamps) : Date.now();
+    return new Date(maxTs);
+  }
+
+  fechaCorte5Meses(ref = new Date()): Date {
+    const d = new Date(ref);
+    d.setMonth(d.getMonth() - 5);
+    return d;
+  }
+
+  esClienteElegibleDepuracion5Meses(
+    cli: Cliente,
+    ref = new Date()
+  ): { elegible: boolean; motivo?: string; ultimaActividad: Date } {
+    const ultimaActividad = this.ultimaActividadCliente(cli);
+    const corte = this.fechaCorte5Meses(ref);
+    if (this.deudaCreditoUsd(cli.id) > 0) {
+      return { elegible: false, motivo: 'Tiene deuda de crédito pendiente', ultimaActividad };
+    }
+    if (this.pedidos.some((p) => !p.deletedAt && p.id_cliente === cli.id && p.estado === 'pendiente')) {
+      return { elegible: false, motivo: 'Tiene pedidos pendientes', ultimaActividad };
+    }
+    if (ultimaActividad >= corte) {
+      return { elegible: false, motivo: 'Con actividad dentro de los últimos 5 meses', ultimaActividad };
+    }
+    return { elegible: true, ultimaActividad };
+  }
+
+  clientesElegiblesDepuracion(ref = new Date()): Cliente[] {
+    return this.clientes.filter((c) => this.esClienteElegibleDepuracion5Meses(c, ref).elegible);
+  }
+
+  agregarNotaCliente(
+    cli: Cliente,
+    categoria: CategoriaNotaCliente,
+    texto: string,
+    usuario: Usuario,
+    fecha = new Date()
+  ): NotaCliente {
+    const nota: NotaCliente = {
+      id: this.seq.notaCliente++,
+      fecha,
+      categoria,
+      texto: texto.trim(),
+      id_usuario: usuario.id,
+      autor_nombre: usuario.nombre,
+    };
+    cli.notas = Array.isArray(cli.notas) ? cli.notas : [];
+    cli.notas.unshift(nota);
+    cli.updatedAt = fecha;
+    if (this.hidratado) programarGuardado();
+    return nota;
+  }
+
+  eliminarNotaCliente(cli: Cliente, notaId: number): NotaCliente | null {
+    if (!Array.isArray(cli.notas)) return null;
+    const idx = cli.notas.findIndex((n) => n.id === notaId);
+    if (idx === -1) return null;
+    const [removed] = cli.notas.splice(idx, 1);
+    if (this.hidratado) programarGuardado();
+    return removed;
+  }
+
+  eliminarCliente(
+    cli: Cliente,
+    actor: Usuario | null = null,
+    motivoAnulacion = 'Anulado al eliminar registro del cliente'
+  ): { pedidosHistoricos: number; cotizacionesHistoricas: number; usuarioEliminado: string | null } {
+    for (const ped of this.pedidos) {
+      if (!ped.deletedAt && ped.id_cliente === cli.id && ped.estado === 'pendiente') {
+        this.anularPedido(ped, actor, motivoAnulacion);
+      }
+    }
+
+    let usuarioEliminado: string | null = null;
+    const userIds = [cli.id_usuario, cli.id_usuario_solicitante].filter((x): x is number => x !== null);
+    for (const uid of userIds) {
+      const idxU = this.usuarios.findIndex((u) => u.id === uid && u.rol === 'cliente');
+      if (idxU !== -1) {
+        usuarioEliminado = this.usuarios[idxU].correo;
+        this.usuarios.splice(idxU, 1);
+      }
+    }
+
+    const pedidosHistoricos = this.pedidos.filter((p) => !p.deletedAt && p.id_cliente === cli.id).length;
+    const cotizacionesHistoricas = this.cotizaciones.filter((c) => c.id_cliente === cli.id).length;
+
+    const idxC = this.clientes.findIndex((c) => c.id === cli.id);
+    if (idxC !== -1) {
+      this.clientes.splice(idxC, 1);
+    }
+    if (this.hidratado) programarGuardado();
+    return { pedidosHistoricos, cotizacionesHistoricas, usuarioEliminado };
+  }
+
+  depurarClientesAntiguos(actor: Usuario | null = null, ref = new Date()): Cliente[] {
+    const elegibles = this.clientesElegiblesDepuracion(ref);
+    for (const cli of elegibles) {
+      this.eliminarCliente(cli, actor, 'Depuración automática por inactividad mayor a 5 meses');
+    }
+    if (elegibles.length > 0 && this.hidratado) programarGuardado();
+    return elegibles;
+  }
+
   // ---- Business Operations ----
   crearCotizacion(
     cliente: Cliente,
@@ -420,6 +697,7 @@ class Store {
       observaciones,
     };
     this.cotizaciones.push(cot);
+    cliente.updatedAt = fecha;
 
     for (const l of calculo.lineas) {
       this.detalleCotizaciones.push({
@@ -433,6 +711,7 @@ class Store {
       });
     }
 
+    if (this.hidratado) programarGuardado();
     return cot;
   }
 
@@ -490,6 +769,8 @@ class Store {
       ...extra,
     };
     this.pedidos.push(ped);
+    const cli = this.clientes.find((c) => c.id === idCliente);
+    if (cli) cli.updatedAt = fecha;
 
     for (const l of calculo.lineas) {
       this.detallePedidos.push({
@@ -503,6 +784,7 @@ class Store {
       });
     }
 
+    if (this.hidratado) programarGuardado();
     return ped;
   }
 
@@ -511,6 +793,10 @@ class Store {
       throw new Error(`La cotización ${cot.codigo} ya fue ${cot.estado}.`);
     }
     const dets = this.detallesDeCotizacion(cot.id);
+    this.validarStockDisponible(
+      dets.map((d) => ({ id_producto: d.id_producto, cantidad: d.cantidad })),
+      { exigirActivo: true }
+    );
     const lineas: LineaEntrada[] = dets.map((d) => ({
       producto: d.producto,
       precio: d.precio_unitario,
@@ -530,6 +816,7 @@ class Store {
 
     cot.estado = 'convertida';
     cot.id_usuario = vendedor.id;
+    if (this.hidratado) programarGuardado();
     return ped;
   }
 
@@ -541,13 +828,14 @@ class Store {
     aCredito = false,
     fecha = new Date()
   ): Pedido {
+    this.validarStockDisponible(items, { exigirActivo: true });
     const lineas: LineaEntrada[] = items.map((item) => {
       const prod = this.productos.find((p) => p.id === item.id_producto && !p.deletedAt);
       if (!prod) throw new Error('Producto no encontrado.');
       return {
         producto: prod,
         precio: prod.precio,
-        cantidad: item.cantidad,
+        cantidad: Math.floor(item.cantidad),
         exento: prod.exento_iva,
       };
     });
@@ -582,12 +870,10 @@ class Store {
     observaciones: string | null,
     fecha = new Date()
   ): Pedido {
-    for (const l of lineas) {
-      const disp = this.disponibleDeProducto(l.producto);
-      if (l.cantidad > disp) {
-        throw new Error(`Ya no hay suficiente existencia de ${l.producto.codigo_fabrica} (quedan ${disp}).`);
-      }
-    }
+    this.validarStockDisponible(
+      lineas.map((l) => ({ id_producto: l.producto.id, cantidad: l.cantidad })),
+      { exigirActivo: true }
+    );
 
     const esCredito = metodoPago === 'credito_usd' || metodoPago === 'credito_ves';
     const moneda: 'USD' | 'VES' = esCredito
@@ -661,6 +947,7 @@ class Store {
       ped.credito_vence_en = vence;
     }
 
+    if (this.hidratado) programarGuardado();
     return ped;
   }
 
@@ -699,6 +986,7 @@ class Store {
     if (ped.estado_pago === 'pagado') {
       ped.estado_pago = 'reembolsado';
     }
+    if (this.hidratado) programarGuardado();
     return ped;
   }
 
@@ -712,11 +1000,21 @@ class Store {
   ): MovimientoInventario {
     const anterior = prod.stock;
     let nuevo = anterior;
-    if (tipo === 'entrada') nuevo = anterior + cantidad;
-    else if (tipo === 'salida') {
+    if (tipo === 'entrada') {
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        throw new Error(`La cantidad de entrada para ${prod.codigo_fabrica} debe ser mayor que cero.`);
+      }
+      nuevo = anterior + cantidad;
+    } else if (tipo === 'salida') {
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        throw new Error(`La cantidad de salida para ${prod.codigo_fabrica} debe ser mayor que cero.`);
+      }
       if (anterior < cantidad) throw new Error(`Stock insuficiente de ${prod.codigo_fabrica}.`);
       nuevo = anterior - cantidad;
     } else {
+      if (!Number.isFinite(cantidad) || cantidad < 0) {
+        throw new Error(`El ajuste de stock para ${prod.codigo_fabrica} no puede ser negativo.`);
+      }
       nuevo = cantidad;
     }
     prod.stock = nuevo;
@@ -733,6 +1031,7 @@ class Store {
       id_usuario: usuario?.id ?? null,
     };
     this.movimientos.push(mov);
+    if (this.hidratado) programarGuardado();
     return mov;
   }
 
@@ -769,6 +1068,7 @@ class Store {
     };
     this.pagos.push(pago);
     ped.estado_pago = 'por_verificar';
+    if (this.hidratado) programarGuardado();
     return pago;
   }
 
@@ -783,6 +1083,7 @@ class Store {
     if (ped.estado === 'pendiente' && (ped.estado_pago === 'pagado' || ped.a_credito)) {
       this.confirmarVenta(ped, usuario, fecha);
     }
+    if (this.hidratado) programarGuardado();
   }
 
   rechazarPago(pago: Pago, usuario: Usuario, motivo: string, fecha = new Date()): void {
@@ -794,15 +1095,20 @@ class Store {
 
     const ped = this.pedidos.find((p) => p.id === pago.id_pedido)!;
     this.recalcularEstadoPago(ped);
+    if (this.hidratado) programarGuardado();
   }
 
   registrarPagoEnTienda(
     ped: Pedido,
     datos: { metodo: string; monto: number; referencia: string | null },
     usuario: Usuario,
-    fecha = new Date()
+    fecha = new Date(),
+    autoVerificar = true
   ): Pago {
     if (ped.estado === 'anulado') throw new Error('No puedes cobrar un pedido anulado.');
+    if (!(datos.monto > 0) || Number.isNaN(datos.monto)) {
+      throw new Error('El monto del pago debe ser mayor que cero.');
+    }
     const moneda = METODOS_PAGO[datos.metodo]?.moneda || 'USD';
     const tasa = ped.a_credito ? this.tasaCambio() : ped.tasa_cambio;
     const montoUsd = moneda === 'USD' ? datos.monto : Math.round((datos.monto / tasa) * 100) / 100;
@@ -818,20 +1124,21 @@ class Store {
       referencia: datos.referencia,
       fecha_pago: fecha,
       comprobante: null,
-      estado: 'verificado',
+      estado: autoVerificar ? 'verificado' : 'por_verificar',
       motivo_rechazo: null,
       id_usuario_registro: usuario.id,
-      id_usuario_verifico: usuario.id,
-      verificado_en: fecha,
+      id_usuario_verifico: autoVerificar ? usuario.id : null,
+      verificado_en: autoVerificar ? fecha : null,
     };
     this.pagos.push(pago);
     if (!ped.metodo_pago && !ped.a_credito) {
       ped.metodo_pago = datos.metodo;
     }
     this.recalcularEstadoPago(ped);
-    if (ped.estado === 'pendiente' && (ped.estado_pago === 'pagado' || ped.a_credito)) {
+    if (autoVerificar && ped.estado === 'pendiente' && (ped.estado_pago === 'pagado' || ped.a_credito)) {
       this.confirmarVenta(ped, usuario, fecha);
     }
+    if (this.hidratado) programarGuardado();
     return pago;
   }
 
@@ -865,6 +1172,7 @@ class Store {
       registros,
       fecha: new Date(),
     });
+    if (this.hidratado) programarGuardado();
   }
 
   // ---- Initial Seed (Mirrors DatabaseSeeder.php + real productos.xlsx) ----
@@ -890,6 +1198,7 @@ class Store {
     for (const [m, def] of Object.entries(METODOS_PAGO)) {
       this.setConfig(`${m}_activo`, '1', `Ofrecer ${def.nombre} al comprar`, ahora);
     }
+    this.asegurarDatosPagoPorDefecto(ahora);
 
     // 2. Usuarios (contraseña Rialto7*2024)
     const hash = bcrypt.hashSync('Rialto7*2024', 8);
@@ -951,6 +1260,7 @@ class Store {
       createdAt: hace31Dias,
     };
     this.usuarios.push(directivo, administrativo, vendedor, usuarioCliente);
+    this.asegurarUsuarioAdmin(hace31Dias);
 
     // 3. Categorías y los 17 productos reales de database/seeders/catalogo/productos.xlsx
     const catNames = [
@@ -1195,6 +1505,9 @@ class Store {
       credito_habilitado: true,
       limite_credito: 3000,
       plazo_credito_dias: 30,
+      notas: [],
+      createdAt: hace31Dias,
+      updatedAt: ahora,
     };
     const cliente2: Cliente = {
       id: this.seq.cliente++,
@@ -1209,6 +1522,9 @@ class Store {
       credito_habilitado: false,
       limite_credito: null,
       plazo_credito_dias: 30,
+      notas: [],
+      createdAt: hace31Dias,
+      updatedAt: ahora,
     };
     this.clientes.push(cliente1, cliente2);
 

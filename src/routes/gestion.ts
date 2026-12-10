@@ -10,16 +10,18 @@ import {
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
   flashRedirect,
+  normalizarDocClave,
   parseClienteForm,
   parseIdentificacionOpcional,
   requireRole,
   resolveOrCreateCliente,
 } from '../middleware/context.ts';
+import type { CategoriaNotaCliente } from '../types.ts';
 
 export const gestionRouter = Router();
 
-const staffGuard = requireRole('vendedor', 'administrativo', 'directivo');
-const adminGuard = requireRole('administrativo', 'directivo');
+const staffGuard = requireRole('vendedor', 'administrativo', 'directivo', 'admin');
+const adminGuard = requireRole('administrativo', 'directivo', 'admin');
 
 gestionRouter.use(staffGuard);
 
@@ -30,6 +32,254 @@ gestionRouter.get('/tablero', (_req, res) => {
 
 gestionRouter.get('/tablero/datos', (_req, res) => {
   res.json(metricasTablero());
+});
+
+gestionRouter.get('/tablero/exportar', async (req, res) => {
+  const m = metricasTablero();
+  const puedeAdmin = db.puedeAdministrar(req.usuario);
+  const hoy = new Date();
+  const pagosPorVerificar = db.pagos.filter((p) => p.estado === 'por_verificar').length;
+  const creditosVencidos = db.pedidos.filter(
+    (p) => !p.deletedAt && p.a_credito && p.estado === 'confirmado' && p.estado_pago !== 'pagado' && p.credito_vence_en && p.credito_vence_en < hoy
+  ).length;
+  const cuentasPorVerificar = db.clientes.filter((c) => c.id_usuario_solicitante !== null).length;
+
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Resumen tablero',
+      titulo: 'Tablero de Gestión — Resumen de Indicadores',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      columnas: [
+        { header: 'Indicador', formato: 'texto' },
+        { header: 'Valor', formato: 'texto' },
+      ],
+      filas: [
+        ['Tasa BCV vigente', `${h.formatBs(db.tasaCambio())} / USD`],
+        ['Ventas de hoy (USD)', `${h.formatUsd(m.ventas_hoy.total)} (${m.ventas_hoy.pedidos} pedidos)`],
+        ['Ventas del mes (USD)', `${h.formatUsd(m.ventas_mes.total)} (${m.ventas_mes.pedidos} pedidos)`],
+        ['Conversión de cotizaciones del mes (%)', `${h.formatNumVe(m.cotizaciones.conversion_mes, 1)} %`],
+        ['Cotizaciones pendientes', `${m.cotizaciones.pendientes} (${m.cotizaciones.atrasadas} > 24 h)`],
+        ...(puedeAdmin
+          ? [
+              ['Pagos por verificar', pagosPorVerificar],
+              ['Créditos vencidos', creditosVencidos],
+              ['Cuentas por verificar', cuentasPorVerificar],
+            ]
+          : []),
+        ['Productos con bajo stock', `${m.stock.bajo} (umbral: ${m.stock.umbral} und.)`],
+        ['Productos agotados', m.stock.agotados],
+      ],
+      tablaNombre: 'Tabla_Tablero_Resumen',
+    },
+    1
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Ventas 30 días',
+      titulo: 'Detalle Diario de Ventas (Últimos 30 Días)',
+      columnas: [
+        { header: 'Fecha', formato: 'texto' },
+        { header: 'Pedidos', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Códigos', formato: 'texto' },
+        { header: 'Clientes', formato: 'texto' },
+        { header: 'Productos vendidos', formato: 'texto' },
+        { header: 'Métodos / Vendedor', formato: 'texto' },
+        { header: 'Unidades', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        { header: 'Total vendido USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: m.detalle_dias.map((d) => [
+        d.fecha,
+        d.pedidos,
+        d.pedidos_codigos.length > 0 ? d.pedidos_codigos.join(', ') : 'Sin ventas',
+        d.clientes.length > 0 ? d.clientes.join(', ') : '—',
+        d.productos.length > 0 ? d.productos.join(', ') : '—',
+        d.pedidos > 0
+          ? `${d.metodos.join(', ')}${d.vendedores.length > 0 ? ` · ${d.vendedores.join(', ')}` : ''}`
+          : '—',
+        d.unidades,
+        d.total_bs,
+        d.total_usd,
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Tablero_Ventas30d',
+    },
+    2
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Más vendidos',
+      titulo: 'Productos Más Vendidos del Mes',
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Unidades', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Monto USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: m.mas_vendidos.map((p) => [p.codigo, p.nombre, p.unidades, p.monto]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Tablero_Top',
+    },
+    3
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Alertas inventario',
+      titulo: 'Alertas de Inventario (Bajo Stock y Agotados)',
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Stock actual', formato: 'entero' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: m.stock.alertas.map((p) => [
+        p.codigo_fabrica,
+        p.nombre,
+        p.stock,
+        p.stock === 0 ? 'AGOTADO' : 'BAJO STOCK',
+      ]),
+      tablaNombre: 'Tabla_Tablero_Alertas',
+    },
+    4
+  );
+
+  db.registrarCambio(req.usuario!, 'Exportación', 'Tablero', 'Excel de indicadores y tablas (sin gráficas)');
+  await enviarExcel(res, `tablero-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/tablero/pdf', (req, res) => {
+  const m = metricasTablero();
+  const puedeAdmin = db.puedeAdministrar(req.usuario);
+  const hoy = new Date();
+  const pagosPorVerificar = db.pagos.filter((p) => p.estado === 'por_verificar').length;
+  const creditosVencidos = db.pedidos.filter(
+    (p) => !p.deletedAt && p.a_credito && p.estado === 'confirmado' && p.estado_pago !== 'pagado' && p.credito_vence_en && p.credito_vence_en < hoy
+  ).length;
+  const cuentasPorVerificar = db.clientes.filter((c) => c.id_usuario_solicitante !== null).length;
+
+  const total30d = Math.round(m.detalle_dias.reduce((s, d) => s + d.total_usd, 0) * 100) / 100;
+  const totalBs30d = Math.round(m.detalle_dias.reduce((s, d) => s + d.total_bs, 0) * 100) / 100;
+  const totalPedidos30d = m.detalle_dias.reduce((s, d) => s + d.pedidos, 0);
+  const totalUnidades30d = m.detalle_dias.reduce((s, d) => s + d.unidades, 0);
+  const topUnidades = m.mas_vendidos.reduce((s, p) => s + p.unidades, 0);
+  const topMonto = Math.round(m.mas_vendidos.reduce((s, p) => s + p.monto, 0) * 100) / 100;
+  db.registrarCambio(req.usuario!, 'Exportación', 'Tablero', 'PDF con gráficos y tablas');
+  res.render('gestion/documento-tabla', {
+    titulo: 'Resumen del Tablero de Gestión',
+    categoriaDoc: 'Gestión comercial · Tablero',
+    volverUrl: '/gestion/tablero',
+    excelUrl: '/gestion/tablero/exportar',
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Actualizado', m.actualizado],
+      ['Umbral stock bajo', `${m.stock.umbral} und.`],
+    ],
+    kpis: [],
+    graficos: [
+      {
+        titulo: 'Gráfico de ventas de los últimos 30 días (USD)',
+        etiquetas: m.serie_ventas.etiquetas,
+        valores: m.serie_ventas.valores,
+      },
+    ],
+    secciones: [
+      {
+        titulo: 'Resumen de indicadores',
+        columnas: [
+          { titulo: 'Indicador', negrita: true },
+          { titulo: 'Valor', derecha: true, negrita: true },
+        ],
+        filas: [
+          ['Tasa BCV vigente', `${h.formatBs(db.tasaCambio())} / USD`],
+          ['Ventas de hoy', `${h.formatUsd(m.ventas_hoy.total)} (${m.ventas_hoy.pedidos} pedidos)`],
+          ['Ventas del mes', `${h.formatUsd(m.ventas_mes.total)} (${m.ventas_mes.pedidos} pedidos)`],
+          ['Conversión de cotizaciones del mes', `${h.formatNumVe(m.cotizaciones.conversion_mes, 1)} %`],
+          ['Acumulado últimos 30 días', h.formatUsd(total30d)],
+          ['Cotizaciones pendientes', `${m.cotizaciones.pendientes} (${m.cotizaciones.atrasadas} > 24 h)`],
+          ...(puedeAdmin
+            ? [
+                ['Pagos por verificar', String(pagosPorVerificar)],
+                ['Créditos vencidos', String(creditosVencidos)],
+                ['Cuentas esperando verificación', String(cuentasPorVerificar)],
+              ]
+            : []),
+          ['Productos con bajo stock / Agotados', `${m.stock.bajo} / ${m.stock.agotados}`],
+        ],
+      },
+      {
+        titulo: 'Productos más vendidos del mes',
+        vacio: 'Aún no hay ventas confirmadas este mes.',
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Producto' },
+          { titulo: 'Unidades', derecha: true },
+          { titulo: 'Monto USD', derecha: true, negrita: true },
+        ],
+        filas: m.mas_vendidos.map((p) => [p.codigo, p.nombre, String(p.unidades), h.formatUsd(p.monto)]),
+        totales: m.mas_vendidos.length > 0 ? ['TOTAL', '', String(topUnidades), h.formatUsd(topMonto)] : [],
+      },
+      {
+        titulo: 'Alertas de inventario',
+        vacio: 'Sin alertas: todo el inventario está sobre el umbral.',
+        columnas: [
+          { titulo: 'Código', negrita: true },
+          { titulo: 'Producto' },
+          { titulo: 'Stock actual', derecha: true },
+          { titulo: 'Estado' },
+        ],
+        filas: m.stock.alertas.map((p) => [
+          p.codigo_fabrica,
+          p.nombre,
+          String(p.stock),
+          p.stock === 0 ? 'AGOTADO' : 'BAJO STOCK',
+        ]),
+      },
+      {
+        titulo: 'Detalle diario de ventas (últimos 30 días)',
+        columnas: [
+          { titulo: 'Fecha', negrita: true },
+          { titulo: 'Pedidos' },
+          { titulo: 'Clientes' },
+          { titulo: 'Productos vendidos' },
+          { titulo: 'Pago / Resp.' },
+          { titulo: 'Und.', derecha: true },
+          { titulo: 'Total Bs.', derecha: true },
+          { titulo: 'Total USD', derecha: true, negrita: true },
+        ],
+        filas: m.detalle_dias.map((d) => [
+          d.fecha,
+          d.pedidos > 0 ? d.pedidos_codigos.join(', ') : '0 — Sin ventas',
+          d.clientes.length > 0 ? d.clientes.join(', ') : '—',
+          d.productos.length > 0 ? d.productos.join(', ') : '—',
+          d.pedidos > 0
+            ? `${d.metodos.join(', ')}${d.vendedores.length > 0 ? ` · ${d.vendedores.join(', ')}` : ''}`
+            : '—',
+          String(d.unidades),
+          h.formatBs(d.total_bs),
+          h.formatUsd(d.total_usd),
+        ]),
+        totales: [
+          'TOTAL 30 DÍAS',
+          `${totalPedidos30d} pedidos`,
+          '',
+          '',
+          '',
+          String(totalUnidades30d),
+          h.formatBs(totalBs30d),
+          h.formatUsd(total30d),
+        ],
+      },
+    ],
+  });
 });
 
 // Cotizaciones
@@ -183,7 +433,7 @@ gestionRouter.get('/cotizaciones/:id/excel', async (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Cotización no encontrada.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
+  const cliente = db.clienteSeguro(cot.id_cliente);
   const dets = db.detallesDeCotizacion(cot.id);
   const wb = crearLibroExcel();
   agregarHojaTabla(
@@ -219,7 +469,7 @@ gestionRouter.get('/cotizaciones/:id', (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Cotización no encontrada.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === cot.id_cliente)!;
+  const cliente = db.clienteSeguro(cot.id_cliente);
   res.render('gestion/cotizaciones/show', {
     cotizacion: cot,
     cliente,
@@ -479,9 +729,24 @@ gestionRouter.post('/pedidos', (req, res) => {
   }
 
   const rawItems = Array.isArray(req.body.items) ? req.body.items : Object.values(req.body.items || {});
-  const items = (rawItems as { id_producto?: string; cantidad?: string }[])
-    .map((x) => ({ id_producto: Number(x.id_producto), cantidad: Math.max(1, Math.floor(Number(x.cantidad || 0))) }))
-    .filter((x) => x.id_producto > 0 && x.cantidad > 0);
+  const filasConProducto = (rawItems as { id_producto?: string; cantidad?: string }[]).filter(
+    (x) => Number(x.id_producto) > 0
+  );
+  if (
+    filasConProducto.some((x) => {
+      const n = Number(x.cantidad);
+      return !Number.isFinite(n) || Math.floor(n) < 1;
+    })
+  ) {
+    flashRedirect(req, res, '/gestion/pedidos/nuevo', {
+      error: 'Cada producto seleccionado debe tener una cantidad válida de al menos 1 unidad.',
+    });
+    return;
+  }
+  const items = filasConProducto.map((x) => ({
+    id_producto: Number(x.id_producto),
+    cantidad: Math.floor(Number(x.cantidad)),
+  }));
 
   if (items.length === 0) {
     flashRedirect(req, res, '/gestion/pedidos/nuevo', { error: 'Agrega al menos un producto.' });
@@ -505,7 +770,7 @@ gestionRouter.get('/pedidos/:id', (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const cliente = db.clienteSeguro(ped.id_cliente);
   res.render('gestion/pedidos/show', {
     pedido: ped,
     cliente,
@@ -533,6 +798,13 @@ gestionRouter.post('/pedidos/:id/anular', (req, res) => {
   const ped = db.pedidos.find((p) => !p.deletedAt && p.id === Number(req.params.id));
   if (!ped) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
+    return;
+  }
+  const tienePagoVerificado = db.pagosDePedido(ped.id).some((p) => p.estado === 'verificado');
+  if ((ped.estado === 'confirmado' || tienePagoVerificado) && !db.puedeAdministrar(req.usuario)) {
+    flashRedirect(req, res, `/gestion/pedidos/${ped.id}`, {
+      error: 'Solo el personal Administrativo o Directivo puede anular pedidos confirmados o con pagos verificados.',
+    });
     return;
   }
   try {
@@ -573,7 +845,7 @@ gestionRouter.get('/pedidos/:id/comprobante', (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const cliente = db.clienteSeguro(ped.id_cliente);
   res.render('cotizaciones/documento', {
     tipo: 'pedido',
     pedido: ped,
@@ -590,7 +862,7 @@ gestionRouter.get('/pedidos/:id/excel', async (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
     return;
   }
-  const cliente = db.clientes.find((c) => c.id === ped.id_cliente)!;
+  const cliente = db.clienteSeguro(ped.id_cliente);
   const dets = db.detallesDePedido(ped.id);
   const pagos = db.pagosDePedido(ped.id);
   const wb = crearLibroExcel();
@@ -660,7 +932,141 @@ gestionRouter.get('/clientes', (req, res) => {
   const clientes = [...db.clientes]
     .sort((a, b) => b.id - a.id)
     .filter((c) => !q || c.nombre.toLowerCase().includes(q) || c.identificacion.toLowerCase().includes(q));
-  res.render('gestion/clientes/index', { clientes, q });
+  const corte5Meses = db.fechaCorte5Meses();
+  const elegibles5Meses = db.clientesElegiblesDepuracion();
+  res.render('gestion/clientes/index', { clientes, q, corte5Meses, elegibles5Meses });
+});
+
+gestionRouter.get('/clientes/exportar', async (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const clientes = [...db.clientes]
+    .sort((a, b) => b.id - a.id)
+    .filter((c) => !q || c.nombre.toLowerCase().includes(q) || c.identificacion.toLowerCase().includes(q));
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Clientes',
+      titulo: 'Directorio de Clientes',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [['Búsqueda', q || 'Todos']],
+      columnas: [
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Nombre / Razón social', formato: 'texto' },
+        { header: 'Teléfono', formato: 'texto' },
+        { header: 'Correo', formato: 'texto' },
+        { header: 'Dirección', formato: 'texto' },
+        { header: 'Crédito', formato: 'texto' },
+        { header: 'Límite USD', formato: 'usd' },
+        { header: 'Deuda crédito USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Pedidos', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Última actividad', formato: 'fecha' },
+        { header: 'Notas internas', formato: 'texto' },
+      ],
+      filas: clientes.map((c) => {
+        const notasStr = (c.notas || [])
+          .map((n) => `[${h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.etiqueta || n.categoria}] ${n.texto}`)
+          .join(' | ');
+        return [
+          c.identificacion,
+          c.nombre,
+          c.telefono,
+          c.correo || '—',
+          c.direccion,
+          c.credito_habilitado ? `Sí (${c.plazo_credito_dias} días)` : 'No',
+          c.limite_credito ?? 0,
+          db.deudaCreditoUsd(c.id),
+          db.pedidos.filter((p) => !p.deletedAt && p.id_cliente === c.id).length,
+          db.ultimaActividadCliente(c),
+          notasStr || '—',
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Clientes',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Clientes', `Excel (${clientes.length} registros)`);
+  await enviarExcel(res, `clientes-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/clientes/pdf', (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const clientes = [...db.clientes]
+    .sort((a, b) => b.id - a.id)
+    .filter((c) => !q || c.nombre.toLowerCase().includes(q) || c.identificacion.toLowerCase().includes(q));
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  const deudaTotal = Math.round(clientes.reduce((s, c) => s + db.deudaCreditoUsd(c.id), 0) * 100) / 100;
+  db.registrarCambio(req.usuario!, 'Exportación', 'Clientes', `PDF (${clientes.length} registros)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Directorio de Clientes',
+    categoriaDoc: 'Gestión comercial · Clientes',
+    volverUrl: `/gestion/clientes${qs}`,
+    excelUrl: `/gestion/clientes/exportar${qs}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Búsqueda', q || 'Todos'],
+      ['Clientes', String(clientes.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Clientes listados', valor: String(clientes.length) },
+      { etiqueta: 'Con crédito', valor: String(clientes.filter((c) => c.credito_habilitado).length) },
+      { etiqueta: 'Con notas/alertas', valor: String(clientes.filter((c) => (c.notas || []).length > 0).length) },
+      { etiqueta: 'Deuda total USD', valor: h.formatUsd(deudaTotal), destacado: true },
+    ],
+    secciones: [
+      {
+        titulo: `Clientes (${clientes.length})`,
+        columnas: [
+          { titulo: 'Identificación', negrita: true },
+          { titulo: 'Nombre' },
+          { titulo: 'Teléfono' },
+          { titulo: 'Crédito' },
+          { titulo: 'Deuda USD', derecha: true },
+          { titulo: 'Pedidos', derecha: true },
+          { titulo: 'Últ. actividad' },
+          { titulo: 'Notas' },
+        ],
+        filas: clientes.map((c) => [
+          c.identificacion,
+          c.nombre,
+          c.telefono,
+          c.credito_habilitado ? `Sí (${c.limite_credito ? h.formatUsd(c.limite_credito) : 'Sin límite'})` : 'No',
+          h.formatUsd(db.deudaCreditoUsd(c.id)),
+          String(db.pedidos.filter((p) => !p.deletedAt && p.id_cliente === c.id).length),
+          h.formatFecha(db.ultimaActividadCliente(c)),
+          (c.notas || []).length > 0
+            ? (c.notas || []).map((n) => `${h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.etiqueta || n.categoria}: ${n.texto}`).join(' / ')
+            : '—',
+        ]),
+        totales: clientes.length > 0 ? ['TOTAL', '', '', '', h.formatUsd(deudaTotal), '', '', ''] : [],
+      },
+    ],
+  });
+});
+
+gestionRouter.post('/clientes/depurar-antiguos', adminGuard, (req, res) => {
+  const depurados = db.depurarClientesAntiguos(req.usuario!);
+  if (depurados.length === 0) {
+    flashRedirect(req, res, '/gestion/clientes', {
+      exito: 'No hay clientes elegibles para depurar (todos tienen actividad dentro de los últimos 5 meses o saldos pendientes).',
+    });
+    return;
+  }
+  const listaResumen = depurados
+    .slice(0, 5)
+    .map((c) => `${c.identificacion} ${c.nombre}`)
+    .join(', ');
+  db.registrarCambio(
+    req.usuario!,
+    'Depuración (5 meses)',
+    'Clientes',
+    `${depurados.length} registros eliminados (${listaResumen}${depurados.length > 5 ? '…' : ''})`
+  );
+  flashRedirect(req, res, '/gestion/clientes', {
+    exito: `Se eliminaron los datos de ${depurados.length} ${depurados.length === 1 ? 'cliente con más de 5 meses de inactividad' : 'clientes con más de 5 meses de inactividad'}.`,
+  });
 });
 
 gestionRouter.get('/clientes/nuevo', (req, res) => {
@@ -676,15 +1082,26 @@ gestionRouter.post('/clientes', (req, res) => {
     flashRedirect(req, res, dest, { old: req.body, errors: parsed.errors });
     return;
   }
+  const clave = normalizarDocClave(parsed.datos.identificacion);
+  const yaExistia = db.clientes.some((c) => normalizarDocClave(c.identificacion) === clave);
   const cli = resolveOrCreateCliente(parsed.datos);
-  db.registrarCambio(req.usuario!, 'Registro', 'Cliente', `${cli.identificacion} ${cli.nombre}`);
+  db.registrarCambio(
+    req.usuario!,
+    yaExistia ? 'Actualización' : 'Registro',
+    'Cliente',
+    `${cli.identificacion} ${cli.nombre}`
+  );
   if (volver === '/gestion/pedidos/nuevo') {
     flashRedirect(req, res, `/gestion/pedidos/nuevo?cliente_id=${cli.id}`, {
       exito: `Cliente ${cli.nombre} guardado y seleccionado.`,
     });
     return;
   }
-  flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { exito: `Cliente ${cli.nombre} guardado.` });
+  flashRedirect(req, res, `/gestion/clientes/${cli.id}`, {
+    exito: yaExistia
+      ? `Ya existía un cliente con ${cli.identificacion}; se actualizaron los datos de ${cli.nombre}.`
+      : `Cliente ${cli.nombre} guardado.`,
+  });
 });
 
 gestionRouter.get('/clientes/:id', (req, res) => {
@@ -694,8 +1111,15 @@ gestionRouter.get('/clientes/:id', (req, res) => {
     return;
   }
   const pedidos = db.pedidos.filter((p) => !p.deletedAt && p.id_cliente === cli.id).sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
-  res.render('gestion/clientes/show', { cliente: cli, pedidos });
+  const retencion = db.esClienteElegibleDepuracion5Meses(cli);
+  res.render('gestion/clientes/show', { cliente: cli, pedidos, retencion });
 });
+
+function clienteTieneHistorialFiscal(clienteId: number): boolean {
+  return db.pedidos.some(
+    (p) => !p.deletedAt && p.id_cliente === clienteId && (p.estado === 'confirmado' || p.a_credito)
+  );
+}
 
 gestionRouter.get('/clientes/:id/editar', (req, res) => {
   const cli = db.clientes.find((c) => c.id === Number(req.params.id));
@@ -703,7 +1127,8 @@ gestionRouter.get('/clientes/:id/editar', (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Cliente no encontrado.' });
     return;
   }
-  res.render('gestion/clientes/form', { cliente: cli });
+  const bloquearFiscal = clienteTieneHistorialFiscal(cli.id) && !db.puedeAdministrar(req.usuario);
+  res.render('gestion/clientes/form', { cliente: cli, bloquearFiscal });
 });
 
 gestionRouter.put('/clientes/:id', (req, res) => {
@@ -712,38 +1137,201 @@ gestionRouter.put('/clientes/:id', (req, res) => {
     res.status(404).render('error', { codigo: 404, mensaje: 'Cliente no encontrado.' });
     return;
   }
+  const bloquearFiscal = clienteTieneHistorialFiscal(cli.id) && !db.puedeAdministrar(req.usuario);
   const parsed = parseClienteForm(req.body, false);
   if (parsed.errors || !parsed.datos) {
     flashRedirect(req, res, `/gestion/clientes/${cli.id}/editar`, { old: req.body, errors: parsed.errors });
     return;
   }
-  cli.identificacion = parsed.datos.identificacion;
-  cli.nombre = parsed.datos.nombre;
+  const claveNueva = normalizarDocClave(parsed.datos.identificacion);
+  if (
+    bloquearFiscal &&
+    (claveNueva !== normalizarDocClave(cli.identificacion) ||
+      parsed.datos.nombre.trim().toLowerCase() !== cli.nombre.trim().toLowerCase())
+  ) {
+    flashRedirect(req, res, `/gestion/clientes/${cli.id}/editar`, {
+      old: req.body,
+      error: 'Por control fiscal, solo Administración o Dirección puede cambiar la cédula/RIF o razón social de un cliente con ventas confirmadas o crédito.',
+    });
+    return;
+  }
+  const duplicado = db.clientes.find(
+    (c) => c.id !== cli.id && normalizarDocClave(c.identificacion) === claveNueva
+  );
+  if (duplicado) {
+    flashRedirect(req, res, `/gestion/clientes/${cli.id}/editar`, {
+      old: req.body,
+      errors: { identificacion: `Ya existe otro cliente registrado con ${duplicado.identificacion} (${duplicado.nombre}).` },
+    });
+    return;
+  }
+  if (!bloquearFiscal) {
+    cli.identificacion = parsed.datos.identificacion;
+    cli.nombre = parsed.datos.nombre;
+  }
   cli.telefono = parsed.datos.telefono;
   cli.correo = parsed.datos.correo || null;
   cli.direccion = parsed.datos.direccion;
+  cli.updatedAt = new Date();
   db.registrarCambio(req.usuario!, 'Edición', 'Cliente', `${cli.identificacion} ${cli.nombre}`);
   flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { exito: 'Cliente actualizado.' });
 });
 
-// Verificaciones de cuentas
-gestionRouter.get('/verificaciones', (_req, res) => {
+gestionRouter.delete('/clientes/:id', adminGuard, (req, res) => {
+  const cli = db.clientes.find((c) => c.id === Number(req.params.id));
+  if (!cli) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Cliente no encontrado.' });
+    return;
+  }
+  const deuda = db.deudaCreditoUsd(cli.id);
+  if (deuda > 0) {
+    flashRedirect(req, res, `/gestion/clientes/${cli.id}`, {
+      error: `Este cliente tiene una deuda a crédito pendiente de ${h.formatUsd(deuda)}. Salda o anula el crédito antes de eliminar su registro, o agrégale una nota de alerta.`,
+    });
+    return;
+  }
+  const ident = cli.identificacion;
+  const nom = cli.nombre;
+  const info = db.eliminarCliente(cli, req.usuario!);
+  db.registrarCambio(
+    req.usuario!,
+    'Eliminación',
+    'Cliente',
+    `${ident} ${nom}${info.usuarioEliminado ? ` (cuenta ${info.usuarioEliminado} removida)` : ''}`
+  );
+  flashRedirect(req, res, '/gestion/clientes', {
+    exito: `Registro de cliente «${nom}» (${ident}) eliminado correctamente.`,
+  });
+});
+
+gestionRouter.post('/clientes/:id/notas', adminGuard, (req, res) => {
+  const cli = db.clientes.find((c) => c.id === Number(req.params.id));
+  if (!cli) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Cliente no encontrado.' });
+    return;
+  }
+  const catRaw = String(req.body.categoria || 'general');
+  const categoria: CategoriaNotaCliente = (
+    ['impago', 'comportamiento', 'devoluciones', 'general'].includes(catRaw) ? catRaw : 'general'
+  ) as CategoriaNotaCliente;
+  const texto = String(req.body.texto || '').trim();
+  if (texto.length < 3 || texto.length > 500) {
+    flashRedirect(req, res, `/gestion/clientes/${cli.id}`, {
+      error: 'La nota debe tener entre 3 y 500 caracteres.',
+    });
+    return;
+  }
+  db.agregarNotaCliente(cli, categoria, texto, req.usuario!);
+  const etq = h.CATEGORIAS_NOTA_CLIENTE[categoria]?.etiqueta || categoria;
+  db.registrarCambio(req.usuario!, 'Nota en cliente', 'Cliente', `${cli.nombre} · [${etq}] ${texto}`);
+  flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { exito: 'Nota interna agregada al historial del cliente.' });
+});
+
+gestionRouter.delete('/clientes/:id/notas/:notaId', adminGuard, (req, res) => {
+  const cli = db.clientes.find((c) => c.id === Number(req.params.id));
+  if (!cli) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'Cliente no encontrado.' });
+    return;
+  }
+  const removed = db.eliminarNotaCliente(cli, Number(req.params.notaId));
+  if (removed) {
+    db.registrarCambio(req.usuario!, 'Nota eliminada', 'Cliente', `${cli.nombre} · ${removed.texto}`);
+    flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { exito: 'Nota eliminada.' });
+    return;
+  }
+  flashRedirect(req, res, `/gestion/clientes/${cli.id}`, { error: 'Nota no encontrada.' });
+});
+
+// Verificaciones de cuentas (Administrativo + Directivo)
+gestionRouter.get('/verificaciones', adminGuard, (_req, res) => {
   const solicitudes = db.clientes.filter((c) => c.id_usuario_solicitante !== null);
   res.render('gestion/verificaciones/index', { solicitudes });
 });
 
-gestionRouter.post('/verificaciones/:id/aprobar', (req, res) => {
+gestionRouter.get('/verificaciones/exportar', adminGuard, async (req, res) => {
+  const solicitudes = db.clientes.filter((c) => c.id_usuario_solicitante !== null);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Verificaciones',
+      titulo: 'Solicitudes de Verificación de Cuentas',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      columnas: [
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Teléfono ficha', formato: 'texto' },
+        { header: 'Correo solicitante', formato: 'texto' },
+        { header: 'Fecha solicitud', formato: 'fecha' },
+      ],
+      filas: solicitudes.map((cli) => {
+        const sol = db.usuarios.find((u) => u.id === cli.id_usuario_solicitante);
+        return [
+          cli.identificacion,
+          cli.nombre,
+          cli.telefono,
+          sol?.correo || '—',
+          cli.solicitud_vinculacion_en ?? new Date(),
+        ];
+      }),
+      tablaNombre: 'Tabla_Verificaciones',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Verificaciones', `Excel (${solicitudes.length} solicitudes)`);
+  await enviarExcel(res, `verificaciones-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/verificaciones/pdf', adminGuard, (req, res) => {
+  const solicitudes = db.clientes.filter((c) => c.id_usuario_solicitante !== null);
+  db.registrarCambio(req.usuario!, 'Exportación', 'Verificaciones', `PDF (${solicitudes.length} solicitudes)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Solicitudes de Verificación de Cuentas',
+    categoriaDoc: 'Administración · Verificaciones',
+    volverUrl: '/gestion/verificaciones',
+    excelUrl: '/gestion/verificaciones/exportar',
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [['Solicitudes pendientes', String(solicitudes.length)]],
+    kpis: [{ etiqueta: 'Cuentas por verificar', valor: String(solicitudes.length), destacado: true }],
+    secciones: [
+      {
+        titulo: `Solicitudes pendientes (${solicitudes.length})`,
+        columnas: [
+          { titulo: 'Identificación', negrita: true },
+          { titulo: 'Cliente' },
+          { titulo: 'Teléfono ficha' },
+          { titulo: 'Correo solicitante' },
+          { titulo: 'Fecha solicitud' },
+        ],
+        filas: solicitudes.map((cli) => {
+          const sol = db.usuarios.find((u) => u.id === cli.id_usuario_solicitante);
+          return [
+            cli.identificacion,
+            cli.nombre,
+            cli.telefono,
+            sol?.correo || '—',
+            h.formatFechaHora(cli.solicitud_vinculacion_en),
+          ];
+        }),
+      },
+    ],
+  });
+});
+
+gestionRouter.post('/verificaciones/:id/aprobar', adminGuard, (req, res) => {
   const cli = db.clientes.find((c) => c.id === Number(req.params.id));
   if (cli && cli.id_usuario_solicitante) {
     cli.id_usuario = cli.id_usuario_solicitante;
     cli.id_usuario_solicitante = null;
     cli.solicitud_vinculacion_en = null;
+    cli.updatedAt = new Date();
     db.registrarCambio(req.usuario!, 'Verificación', 'Cliente', `Aprobó vínculo para ${cli.nombre}`);
   }
   flashRedirect(req, res, '/gestion/verificaciones', { exito: 'Cuenta verificada y vinculada.' });
 });
 
-gestionRouter.post('/verificaciones/:id/rechazar', (req, res) => {
+gestionRouter.post('/verificaciones/:id/rechazar', adminGuard, (req, res) => {
   const cli = db.clientes.find((c) => c.id === Number(req.params.id));
   if (cli) {
     cli.id_usuario_solicitante = null;
@@ -1108,10 +1696,15 @@ gestionRouter.get('/pagos/pdf', adminGuard, (req, res) => {
   });
 });
 
-gestionRouter.post('/pagos/:id/verificar', adminGuard, (req, res) => {
+gestionRouter.post('/pagos/:id/verificar', (req, res) => {
   const pago = db.pagos.find((p) => p.id === Number(req.params.id));
   if (!pago) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pago no encontrado.' });
+    return;
+  }
+  const esPagoPresencial = pago.metodo === 'efectivo' || pago.metodo === 'punto_venta';
+  if (!db.puedeAdministrar(req.usuario) && !esPagoPresencial) {
+    res.status(403).render('error', { codigo: 403, mensaje: 'Solo Administración o Dirección pueden verificar pagos electrónicos.' });
     return;
   }
   try {
@@ -1139,24 +1732,42 @@ gestionRouter.post('/pagos/:id/rechazar', adminGuard, (req, res) => {
   }
 });
 
-gestionRouter.post('/pedidos/:id/pagos', adminGuard, (req, res) => {
+gestionRouter.post('/pedidos/:id/pagos', (req, res) => {
   const ped = db.pedidos.find((p) => !p.deletedAt && p.id === Number(req.params.id));
   if (!ped) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Pedido no encontrado.' });
     return;
   }
+  const metodo = String(req.body.metodo || 'efectivo');
+  if (!h.METODOS_PAGO[metodo]) {
+    flashRedirect(req, res, `/gestion/pedidos/${ped.id}`, { error: 'Selecciona un método de pago válido.' });
+    return;
+  }
+  const esPagoPresencial = metodo === 'efectivo' || metodo === 'punto_venta';
+  const autoVerificar = db.puedeAdministrar(req.usuario) || esPagoPresencial;
   try {
     db.registrarPagoEnTienda(
       ped,
       {
-        metodo: String(req.body.metodo || 'efectivo'),
+        metodo,
         monto: Number(req.body.monto || 0),
         referencia: String(req.body.referencia || '').trim() || null,
       },
-      req.usuario!
+      req.usuario!,
+      new Date(),
+      autoVerificar
     );
-    db.registrarCambio(req.usuario!, 'Cobro', 'Pedido', `${ped.codigo}`);
-    flashRedirect(req, res, `/gestion/pedidos/${ped.id}`, { exito: `Pago registrado en ${ped.codigo}.` });
+    db.registrarCambio(
+      req.usuario!,
+      autoVerificar ? 'Cobro' : 'Registro de pago',
+      'Pedido',
+      `${ped.codigo} (${h.METODOS_PAGO[metodo].nombre}${autoVerificar ? '' : ' · por verificar'})`
+    );
+    flashRedirect(req, res, `/gestion/pedidos/${ped.id}`, {
+      exito: autoVerificar
+        ? `Pago registrado y verificado en ${ped.codigo}.`
+        : `Pago registrado en ${ped.codigo} en estado «Por verificar» para validación de Administración.`,
+    });
   } catch (err) {
     flashRedirect(req, res, `/gestion/pedidos/${ped.id}`, { error: (err as Error).message });
   }
@@ -1174,6 +1785,134 @@ gestionRouter.get('/creditos', adminGuard, (req, res) => {
     estado,
     pedidosCredito,
     clientes: db.clientes,
+  });
+});
+
+gestionRouter.get('/creditos/exportar', adminGuard, async (req, res) => {
+  const estado = String(req.query.estado || 'todos');
+  const hoy = new Date();
+  const pedidosCredito = db.pedidos
+    .filter((p) => !p.deletedAt && p.a_credito && p.estado === 'confirmado' && p.estado_pago !== 'pagado')
+    .filter((p) => estado !== 'por_recordar' || (p.credito_vence_en && p.credito_vence_en < hoy));
+
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Cuentas por cobrar',
+      titulo: 'Créditos y Cuentas por Cobrar',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      filtros: [['Filtro', estado === 'por_recordar' ? 'Vencidos / por recordar' : 'Todos los pendientes']],
+      columnas: [
+        { header: 'Pedido', formato: 'texto' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Fecha pedido', formato: 'fecha' },
+        { header: 'Vence', formato: 'fecha' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Abonado USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Saldo USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: pedidosCredito.map((ped) => {
+        const cli = db.clientes.find((c) => c.id === ped.id_cliente);
+        return [
+          ped.codigo,
+          cli?.nombre ?? '—',
+          cli?.identificacion ?? '—',
+          ped.fecha,
+          ped.credito_vence_en ?? ped.fecha,
+          ped.total,
+          db.abonadoUsd(ped),
+          db.saldoUsd(ped),
+        ];
+      }),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Creditos_Pendientes',
+    },
+    1
+  );
+
+  const clientesCred = db.clientes.filter((c) => c.credito_habilitado || db.deudaCreditoUsd(c.id) > 0);
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Límites por cliente',
+      titulo: 'Clientes con Línea de Crédito',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())}`,
+      columnas: [
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Habilitado', formato: 'texto' },
+        { header: 'Plazo (días)', formato: 'entero' },
+        { header: 'Límite USD', formato: 'usd' },
+        { header: 'Deuda actual USD', formato: 'usd', totalsRowFunction: 'sum' },
+      ],
+      filas: clientesCred.map((c) => [
+        c.identificacion,
+        c.nombre,
+        c.credito_habilitado ? 'Sí' : 'No',
+        c.plazo_credito_dias,
+        c.limite_credito ?? 0,
+        db.deudaCreditoUsd(c.id),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Clientes_Credito',
+    },
+    2
+  );
+
+  db.registrarCambio(req.usuario!, 'Exportación', 'Créditos', `Excel (${pedidosCredito.length} cuentas)`);
+  await enviarExcel(res, `creditos-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+gestionRouter.get('/creditos/pdf', adminGuard, (req, res) => {
+  const estado = String(req.query.estado || 'todos');
+  const hoy = new Date();
+  const pedidosCredito = db.pedidos
+    .filter((p) => !p.deletedAt && p.a_credito && p.estado === 'confirmado' && p.estado_pago !== 'pagado')
+    .filter((p) => estado !== 'por_recordar' || (p.credito_vence_en && p.credito_vence_en < hoy));
+
+  const saldoTotal = Math.round(pedidosCredito.reduce((s, p) => s + db.saldoUsd(p), 0) * 100) / 100;
+  const qs = estado !== 'todos' ? `?estado=${encodeURIComponent(estado)}` : '';
+  db.registrarCambio(req.usuario!, 'Exportación', 'Créditos', `PDF (${pedidosCredito.length} cuentas)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Créditos y Cuentas por Cobrar',
+    categoriaDoc: 'Administración · Créditos',
+    volverUrl: `/gestion/creditos${qs}`,
+    excelUrl: `/gestion/creditos/exportar${qs}`,
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Filtro', estado === 'por_recordar' ? 'Vencidos / por recordar' : 'Todos los pendientes'],
+      ['Pedidos abiertos', String(pedidosCredito.length)],
+    ],
+    kpis: [
+      { etiqueta: 'Facturas pendientes', valor: String(pedidosCredito.length) },
+      { etiqueta: 'Saldo total por cobrar', valor: h.formatUsd(saldoTotal), destacado: true },
+    ],
+    secciones: [
+      {
+        titulo: `Pedidos a crédito abiertos (${pedidosCredito.length})`,
+        columnas: [
+          { titulo: 'Pedido', negrita: true },
+          { titulo: 'Cliente' },
+          { titulo: 'Vencimiento' },
+          { titulo: 'Total USD', derecha: true },
+          { titulo: 'Saldo USD', derecha: true, negrita: true },
+        ],
+        filas: pedidosCredito.map((ped) => {
+          const cli = db.clientes.find((c) => c.id === ped.id_cliente);
+          return [
+            ped.codigo,
+            cli?.nombre || '—',
+            h.formatFecha(ped.credito_vence_en),
+            h.formatUsd(ped.total),
+            h.formatUsd(db.saldoUsd(ped)),
+          ];
+        }),
+        totales: pedidosCredito.length > 0 ? ['TOTAL', '', '', '', h.formatUsd(saldoTotal)] : [],
+      },
+    ],
   });
 });
 
@@ -1197,6 +1936,7 @@ gestionRouter.put('/clientes/:id/credito', adminGuard, (req, res) => {
   cli.credito_habilitado = Boolean(req.body.credito_habilitado);
   cli.limite_credito = limite;
   cli.plazo_credito_dias = plazo;
+  cli.updatedAt = new Date();
   db.registrarCambio(req.usuario!, 'Crédito', cli.nombre, `Habilitado: ${cli.credito_habilitado}`);
   flashRedirect(req, res, '/gestion/creditos', { exito: `Crédito actualizado para ${cli.nombre}.` });
 });
@@ -1412,6 +2152,36 @@ gestionRouter.get('/reportes/exportar', adminGuard, async (req, res) => {
         tablaNombre: 'Tabla_Ventas_Top',
       },
       4
+    );
+
+    agregarHojaTabla(
+      wb,
+      {
+        nombre: 'Cierre de caja',
+        titulo: 'Cierre de Caja por Método de Pago',
+        filtros: filtrosTabla,
+        columnas: [
+          { header: 'Método', formato: 'texto' },
+          { header: 'Moneda', formato: 'texto' },
+          { header: 'Cobros verificados', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Total orig. verificado', formato: 'texto' },
+          { header: 'Total USD verificado', formato: 'usd', totalsRowFunction: 'sum' },
+          { header: 'Pendientes por verificar', formato: 'entero', totalsRowFunction: 'sum' },
+          { header: 'Por verificar USD', formato: 'usd', totalsRowFunction: 'sum' },
+        ],
+        filas: datos.resumen.cierre_metodos.map((m) => [
+          m.nombre,
+          m.moneda,
+          m.verificados,
+          m.moneda === 'USD' ? h.formatUsd(m.monto_orig_verificado) : h.formatBs(m.monto_orig_verificado),
+          m.monto_usd_verificado,
+          m.por_verificar,
+          m.monto_usd_por_verificar,
+        ]),
+        mostrarTotales: true,
+        tablaNombre: 'Tabla_Ventas_Cierre_Caja',
+      },
+      5
     );
   } else if (filtros.tipo === 'compras') {
     const datos = generarReporteCompras(filtros);

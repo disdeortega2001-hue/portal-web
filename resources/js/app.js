@@ -254,7 +254,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 function aplicarFormatoTelefono(el) {
-    const digitos = el.value.replace(/\D/g, '').slice(0, 11);
+    let digitos = el.value.replace(/\D/g, '');
+    if (digitos.startsWith('58') && digitos.length >= 12) {
+        digitos = '0' + digitos.slice(2);
+    }
+    digitos = digitos.slice(0, 11);
     const formateado = digitos.length > 4 ? `${digitos.slice(0, 4)}-${digitos.slice(4)}` : digitos;
     if (el.value !== formateado) el.value = formateado;
     if (digitos.length === 0 && !el.required) {
@@ -266,12 +270,29 @@ function aplicarFormatoTelefono(el) {
     }
 }
 
+function aplicarValidacionCorreoPermitido(el) {
+    const val = el.value.trim();
+    if (!val && !el.required) {
+        el.setCustomValidity('');
+        return;
+    }
+    const esPermitido = /^[^\s@]+@(gmail|hotmail)\.com$/i.test(val);
+    const esLegacy = el.dataset.permitirLegacyRialto === '1' && /^[^\s@]+@rialto7\.test$/i.test(val);
+    if (esPermitido || esLegacy) {
+        el.setCustomValidity('');
+    } else {
+        el.setCustomValidity('Ingresa un correo electrónico válido.');
+    }
+}
+
 document.addEventListener('input', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLInputElement)) return;
 
     if (el.matches('[data-telefono]')) {
         aplicarFormatoTelefono(el);
+    } else if (el.matches('[data-correo-permitido]')) {
+        aplicarValidacionCorreoPermitido(el);
     } else if (esSoloEntero(el)) {
         let limpio = el.value.replace(/\D/g, '');
         const maxLen = Number(el.getAttribute('maxlength') || 0);
@@ -288,8 +309,11 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
     const el = e.target;
-    if (el instanceof HTMLInputElement && el.matches('[data-telefono]')) {
+    if (!(el instanceof HTMLInputElement)) return;
+    if (el.matches('[data-telefono]')) {
         aplicarFormatoTelefono(el);
+    } else if (el.matches('[data-correo-permitido]')) {
+        aplicarValidacionCorreoPermitido(el);
     }
 });
 
@@ -316,6 +340,9 @@ document.querySelectorAll('[data-tipo-documento]').forEach((sel) => {
 document.querySelectorAll('input[data-telefono]').forEach((el) => {
     if (el instanceof HTMLInputElement && el.value) aplicarFormatoTelefono(el);
 });
+document.querySelectorAll('input[data-correo-permitido]').forEach((el) => {
+    if (el instanceof HTMLInputElement && (el.value || el.required)) aplicarValidacionCorreoPermitido(el);
+});
 
 // Validación en vivo (HTML5). El servidor vuelve a validar todo.
 document.querySelectorAll('form.needs-validation').forEach((form) => {
@@ -326,7 +353,15 @@ document.querySelectorAll('form.needs-validation').forEach((form) => {
         });
     });
     form.addEventListener('submit', (e) => {
-        if (!form.checkValidity()) { e.preventDefault(); e.stopPropagation(); form.querySelector(':invalid')?.focus(); }
+        if (!form.checkValidity()) {
+            e.preventDefault();
+            e.stopPropagation();
+            form.querySelectorAll('input, select, textarea').forEach((campo) => {
+                campo.classList.toggle('is-invalid', !campo.checkValidity());
+            });
+            form.querySelector(':invalid')?.focus();
+            mostrarAviso('Revisa los campos marcados en rojo antes de guardar.', true);
+        }
         form.classList.add('was-validated');
     });
 });

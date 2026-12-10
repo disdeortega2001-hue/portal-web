@@ -50,31 +50,34 @@ const qsInv = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_s
     <button class="btn btn-tierra">Filtrar</button>
 </form>
 
-<div class="grid gap-6 lg:grid-cols-3">
-    <div class="lobulo overflow-hidden lg:col-span-2">
+<div class="grid gap-6 xl:grid-cols-3">
+    <div class="lobulo min-w-0 xl:col-span-2">
         <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Existencias actuales</h2></div>
-        <table class="tabla">
-            <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Stock</th><th class="text-right">Reservado</th><th>Estado</th></tr></thead>
-            <tbody>
-                <% for (const p of productos) { %>
-                    <% const res = db.reservadoDeProducto(p.id); const est = db.estadoStock(p.stock); %>
-                    <tr>
-                        <td class="codigo"><%= p.codigo_fabrica %></td>
-                        <td><%= p.nombre %><div class="apoyo text-xs"><%= p.marca %></div></td>
-                        <td class="text-right font-bold cifra"><%= p.stock %></td>
-                        <td class="text-right cifra"><%= res %></td>
-                        <td>
-                            <% if (est === 'agotado') { %><span class="estado estado-agotado">Agotado</span>
-                            <% } else if (est === 'bajo') { %><span class="estado estado-bajo">Bajo</span>
-                            <% } else { %><span class="estado estado-disponible">Disponible</span><% } %>
-                        </td>
-                    </tr>
-                <% } %>
-            </tbody>
-        </table>
+        <div class="overflow-x-auto">
+            <table class="tabla">
+                <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Stock</th><th class="text-right">Reservado</th><th class="text-right">Disponible</th><th>Estado</th></tr></thead>
+                <tbody>
+                    <% for (const p of productos) { %>
+                        <% const res = db.reservadoDeProducto(p.id); const disp = db.disponibleDeProducto(p); const est = db.estadoStock(p.stock); %>
+                        <tr>
+                            <td class="codigo whitespace-nowrap"><%= p.codigo_fabrica %></td>
+                            <td><%= p.nombre %><div class="apoyo text-xs"><%= p.marca %></div></td>
+                            <td class="text-right font-bold cifra"><%= p.stock %></td>
+                            <td class="text-right cifra"><%= res %></td>
+                            <td class="text-right font-bold cifra"><%= disp %></td>
+                            <td>
+                                <% if (est === 'agotado') { %><span class="estado estado-agotado">Agotado</span>
+                                <% } else if (est === 'bajo') { %><span class="estado estado-bajo">Bajo</span>
+                                <% } else { %><span class="estado estado-disponible">Disponible</span><% } %>
+                            </td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
     </div>
 
-    <div class="lobulo overflow-hidden">
+    <div class="lobulo min-w-0">
         <div class="border-b border-linea px-5 py-3"><h2 class="seccion-titulo">Últimos movimientos</h2></div>
         <ul class="divide-y divide-linea p-4">
             <% for (const m of movimientos.slice(0, 15)) { %>

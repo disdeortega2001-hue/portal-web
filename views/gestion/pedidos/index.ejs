@@ -27,31 +27,33 @@ const qsPedidos = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString(
     <button class="btn btn-tierra">Buscar</button>
 </form>
 
-<div class="lobulo overflow-hidden">
-    <table class="tabla">
-        <thead>
-            <tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Origen</th><th class="text-right">Total</th><th>Estado</th><th>Pago</th><th></th></tr>
-        </thead>
-        <tbody>
-            <% if (pedidos.length === 0) { %>
-                <tr><td colspan="8" class="apoyo py-8 text-center">No hay pedidos con este filtro.</td></tr>
-            <% } else { %>
-                <% for (const ped of pedidos) { %>
-                    <% const cli = db.clientes.find(c => c.id === ped.id_cliente); %>
-                    <tr>
-                        <td><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
-                        <td class="cifra"><%= h.formatFechaHora(ped.fecha) %></td>
-                        <td><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %></div></td>
-                        <td class="capitalize"><%= ped.origen %></td>
-                        <td class="text-right font-bold cifra"><%= h.formatUsd(ped.total) %></td>
-                        <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
-                        <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>
-                        <td class="text-right"><a href="/gestion/pedidos/<%= ped.id %>" class="btn btn-linea btn-mini">Abrir</a></td>
-                    </tr>
+<div class="lobulo min-w-0">
+    <div class="overflow-x-auto">
+        <table class="tabla">
+            <thead>
+                <tr><th>Código</th><th>Fecha</th><th>Cliente</th><th>Origen</th><th class="text-right">Total</th><th>Estado</th><th>Pago</th><th></th></tr>
+            </thead>
+            <tbody>
+                <% if (pedidos.length === 0) { %>
+                    <tr><td colspan="8" class="apoyo py-8 text-center">No hay pedidos con este filtro.</td></tr>
+                <% } else { %>
+                    <% for (const ped of pedidos) { %>
+                        <% const cli = db.clientes.find(c => c.id === ped.id_cliente); %>
+                        <tr>
+                            <td class="whitespace-nowrap"><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
+                            <td class="cifra whitespace-nowrap"><%= h.formatFechaHora(ped.fecha) %></td>
+                            <td><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %></div></td>
+                            <td class="capitalize"><%= ped.origen %></td>
+                            <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(ped.total) %></td>
+                            <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
+                            <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>
+                            <td class="text-right"><a href="/gestion/pedidos/<%= ped.id %>" class="btn btn-linea btn-mini">Abrir</a></td>
+                        </tr>
+                    <% } %>
                 <% } %>
-            <% } %>
-        </tbody>
-    </table>
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <%- include('../../partials/layout-bottom') %>

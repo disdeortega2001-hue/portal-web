@@ -23,6 +23,7 @@ export interface PersistedSnapshot {
 
 const LOCAL_DIR = path.resolve(process.cwd(), 'data');
 const LOCAL_FILE = path.join(LOCAL_DIR, 'rialto7-db.json');
+const LOCAL_SESSIONS_FILE = path.join(LOCAL_DIR, 'rialto7-sesiones.json');
 
 let pool: Pool | null = null;
 let saveQueue: Promise<void> = Promise.resolve();
@@ -124,13 +125,118 @@ export function programarGuardado(): void {
 
 export function guardarAhora(): Promise<void> {
   if (!getSnapshotFn) return Promise.resolve();
-  const snap = getSnapshotFn();
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
   saveQueue = saveQueue
-    .then(() => escribirSnapshot(snap))
+    .then(() => {
+      if (!getSnapshotFn) return;
+      return escribirSnapshot(getSnapshotFn());
+    })
     .catch((err) => {
       console.error('Error al guardar estado persistente:', err);
     });
   return saveQueue;
+}
+
+interface StoredSessionEntry {
+  expires: number;
+  data: session.SessionData;
+}
+
+export class JsonFileSessionStore extends session.Store {
+  private sessions = new Map<string, StoredSessionEntry>();
+
+  constructor() {
+    super();
+    this.cargarDesdeDisco();
+  }
+
+  private cargarDesdeDisco(): void {
+    try {
+      if (!fs.existsSync(LOCAL_SESSIONS_FILE)) return;
+      const raw = fs.readFileSync(LOCAL_SESSIONS_FILE, 'utf8');
+      if (!raw.trim()) return;
+      const parsed = JSON.parse(raw) as Record<string, StoredSessionEntry>;
+      const ahora = Date.now();
+      let huboExpiradas = false;
+      for (const [sid, entry] of Object.entries(parsed)) {
+        if (entry && typeof entry.expires === 'number' && entry.expires > ahora && entry.data) {
+          this.sessions.set(sid, entry);
+        } else {
+          huboExpiradas = true;
+        }
+      }
+      if (huboExpiradas) {
+        this.guardarEnDisco();
+      }
+    } catch (err) {
+      console.error('No se pudieron leer las sesiones guardadas:', err);
+    }
+  }
+
+  private guardarEnDisco(): void {
+    try {
+      fs.mkdirSync(LOCAL_DIR, { recursive: true });
+      const obj: Record<string, StoredSessionEntry> = {};
+      const ahora = Date.now();
+      for (const [sid, entry] of this.sessions.entries()) {
+        if (entry.expires > ahora) obj[sid] = entry;
+        else this.sessions.delete(sid);
+      }
+      const tmp = `${LOCAL_SESSIONS_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(obj), 'utf8');
+      fs.renameSync(tmp, LOCAL_SESSIONS_FILE);
+    } catch (err) {
+      console.error('Error al persistir sesiones locales:', err);
+    }
+  }
+
+  private calcularExpiracion(sess: session.SessionData): number {
+    if (sess.cookie?.expires) {
+      const ts = new Date(sess.cookie.expires).getTime();
+      if (!Number.isNaN(ts)) return ts;
+    }
+    const maxAge = typeof sess.cookie?.maxAge === 'number' ? sess.cookie.maxAge : 7 * 24 * 60 * 60 * 1000;
+    return Date.now() + maxAge;
+  }
+
+  get(sid: string, cb: (err?: unknown, sessionData?: session.SessionData | null) => void): void {
+    const entry = this.sessions.get(sid);
+    if (!entry) return cb(null, null);
+    if (entry.expires <= Date.now()) {
+      this.sessions.delete(sid);
+      this.guardarEnDisco();
+      return cb(null, null);
+    }
+    cb(null, JSON.parse(JSON.stringify(entry.data)) as session.SessionData);
+  }
+
+  set(sid: string, sess: session.SessionData, cb?: (err?: unknown) => void): void {
+    this.sessions.set(sid, {
+      expires: this.calcularExpiracion(sess),
+      data: JSON.parse(JSON.stringify(sess)) as session.SessionData,
+    });
+    this.guardarEnDisco();
+    cb?.();
+  }
+
+  destroy(sid: string, cb?: (err?: unknown) => void): void {
+    if (this.sessions.delete(sid)) {
+      this.guardarEnDisco();
+    }
+    cb?.();
+  }
+
+  touch(sid: string, sess: session.SessionData, cb?: (err?: unknown) => void): void {
+    const entry = this.sessions.get(sid);
+    if (entry) {
+      entry.expires = this.calcularExpiracion(sess);
+      this.guardarEnDisco();
+    }
+    cb?.();
+  }
 }
 
 export class PgSessionStore extends session.Store {

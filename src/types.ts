@@ -1,4 +1,4 @@
-export type RolUsuario = 'directivo' | 'administrativo' | 'vendedor' | 'cliente';
+export type RolUsuario = 'admin' | 'directivo' | 'administrativo' | 'vendedor' | 'cliente';
 
 export interface Usuario {
   id: number;
@@ -41,6 +41,17 @@ export interface Producto {
   deletedAt: Date | null;
 }
 
+export type CategoriaNotaCliente = 'general' | 'impago' | 'comportamiento' | 'devoluciones';
+
+export interface NotaCliente {
+  id: number;
+  fecha: Date;
+  categoria: CategoriaNotaCliente;
+  texto: string;
+  id_usuario: number;
+  autor_nombre: string;
+}
+
 export interface Cliente {
   id: number;
   id_usuario: number | null;
@@ -54,6 +65,9 @@ export interface Cliente {
   credito_habilitado: boolean;
   limite_credito: number | null;
   plazo_credito_dias: number;
+  notas?: NotaCliente[];
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export interface DetalleCotizacion {

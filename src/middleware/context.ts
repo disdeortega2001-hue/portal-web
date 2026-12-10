@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { db } from '../store/db.ts';
+import { guardarAhora } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { calcularComercial, type LineaEntrada } from '../services/calculadora.ts';
 import type { Cliente, RolUsuario, Usuario } from '../types.ts';
@@ -74,9 +75,22 @@ export function attachContext(req: Request, res: Response, next: NextFunction): 
   next();
 }
 
+function puedeGuardarIntended(req: Request): boolean {
+  if (req.method !== 'GET') return false;
+  if (req.xhr) return false;
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('application/json') && !accept.includes('text/html')) return false;
+  if (/\/(datos|sugerencias|stock)$/i.test(req.path)) return false;
+  return true;
+}
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   if (!req.usuario) {
-    if (req.session) req.session.intended = req.originalUrl;
+    if (req.session && puedeGuardarIntended(req)) {
+      req.session.intended = req.originalUrl;
+      req.session.save(() => res.redirect('/ingresar'));
+      return;
+    }
     res.redirect('/ingresar');
     return;
   }
@@ -86,7 +100,11 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 export function requireRole(...roles: RolUsuario[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.usuario) {
-      if (req.session) req.session.intended = req.originalUrl;
+      if (req.session && puedeGuardarIntended(req)) {
+        req.session.intended = req.originalUrl;
+        req.session.save(() => res.redirect('/ingresar'));
+        return;
+      }
       res.redirect('/ingresar');
       return;
     }
@@ -104,18 +122,27 @@ export function flashRedirect(
   url: string,
   opts: { exito?: string; error?: string; old?: Record<string, string>; errors?: Record<string, string> }
 ): void {
-  if (req.session) {
-    if (opts.exito || opts.error) {
-      req.session.flash = { ...(opts.exito ? { exito: opts.exito } : {}), ...(opts.error ? { error: opts.error } : {}) };
+  const esMutacion = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
+  const finalizar = () => {
+    if (req.session) {
+      if (opts.exito || opts.error) {
+        req.session.flash = { ...(opts.exito ? { exito: opts.exito } : {}), ...(opts.error ? { error: opts.error } : {}) };
+      }
+      if (opts.old) req.session.old = opts.old;
+      if (opts.errors) req.session.errors = opts.errors;
+      req.session.save(() => {
+        res.redirect(url);
+      });
+      return;
     }
-    if (opts.old) req.session.old = opts.old;
-    if (opts.errors) req.session.errors = opts.errors;
-    req.session.save(() => {
-      res.redirect(url);
-    });
+    res.redirect(url);
+  };
+
+  if (esMutacion && !opts.errors) {
+    void guardarAhora().finally(finalizar);
     return;
   }
-  res.redirect(url);
+  finalizar();
 }
 
 export function getCartLineas(req: Request): LineaEntrada[] {
@@ -172,8 +199,11 @@ export function parseClienteForm(body: Record<string, unknown>, reqCorreo = fals
     errs.telefono = 'Teléfono inválido: debe contener exactamente 11 dígitos iniciando en 0 (ej. 0414-1234567).';
   }
 
-  if (reqCorreo && (!correo || !correo.includes('@'))) errs.correo = 'Escribe un correo válido.';
-  if (!reqCorreo && correo && !correo.includes('@')) errs.correo = 'Escribe un correo válido.';
+  if (reqCorreo && (!correo || !h.esCorreoPermitido(correo))) {
+    errs.correo = 'Ingresa un correo electrónico válido.';
+  } else if (!reqCorreo && correo && !h.esCorreoPermitido(correo)) {
+    errs.correo = 'Ingresa un correo electrónico válido.';
+  }
   if (direccion.length < 5) errs.direccion = 'Escribe la dirección completa.';
 
   if (Object.keys(errs).length > 0) return { errors: errs };
@@ -187,7 +217,7 @@ export function parseClienteForm(body: Record<string, unknown>, reqCorreo = fals
       identificacion,
       nombre,
       telefono,
-      ...(correo ? { correo } : {}),
+      ...(correo ? { correo: correo.toLowerCase() } : {}),
       direccion,
     },
   };
@@ -234,6 +264,10 @@ export function parseIdentificacionOpcional(
   return { valor: `${tipo}-${num}` };
 }
 
+export function normalizarDocClave(identificacion: string): string {
+  return identificacion.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 export function resolveOrCreateCliente(datos: {
   identificacion: string;
   nombre: string;
@@ -242,12 +276,15 @@ export function resolveOrCreateCliente(datos: {
   direccion: string;
 }): Cliente {
   const norm = datos.identificacion.toUpperCase();
-  let cli = db.clientes.find((c) => c.identificacion.toUpperCase() === norm);
+  const clave = normalizarDocClave(norm);
+  let cli = db.clientes.find((c) => normalizarDocClave(c.identificacion) === clave);
+  const ahora = new Date();
   if (cli) {
     cli.nombre = datos.nombre;
     cli.telefono = datos.telefono;
     if (datos.correo) cli.correo = datos.correo;
     cli.direccion = datos.direccion;
+    cli.updatedAt = ahora;
     return cli;
   }
   const id = Math.max(0, ...db.clientes.map((c) => c.id)) + 1;
@@ -264,6 +301,9 @@ export function resolveOrCreateCliente(datos: {
     credito_habilitado: false,
     limite_credito: null,
     plazo_credito_dias: 30,
+    notas: [],
+    createdAt: ahora,
+    updatedAt: ahora,
   };
   db.clientes.push(cli);
   return cli;

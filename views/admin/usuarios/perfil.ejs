@@ -1,5 +1,8 @@
 <%
 const esMiCuenta = usuario && usr.id === usuario.id;
+const esMaestro = usr.rol === 'admin';
+const bloquearMaestro = esMaestro && (!usuario || usuario.rol !== 'admin');
+const esCorreoLegacyRialto = usr.correo.toLowerCase().endsWith('@rialto7.test');
 const fechaIngresoVal = usr.fecha_ingreso ? h.formatDateInput(usr.fecha_ingreso) : '';
 const accionesHtml = `
   <a href="/admin/usuarios" class="btn btn-linea btn-mini">${h.iconSvg('flecha-izq', 'size-4 shrink-0')} Todos los usuarios</a>
@@ -36,8 +39,8 @@ const accionesHtml = `
     </div>
 </div>
 
-<div class="grid items-start gap-6 lg:grid-cols-3">
-    <form method="POST" action="/admin/usuarios/<%= usr.id %>/perfil?_method=PUT" class="lobulo space-y-5 p-6 lg:col-span-2">
+<div class="grid items-start gap-6 xl:grid-cols-3">
+    <form method="POST" action="/admin/usuarios/<%= usr.id %>/perfil?_method=PUT" class="lobulo min-w-0 space-y-5 p-6 xl:col-span-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
                 <h2 class="seccion-titulo">Ficha personal y laboral</h2>
@@ -49,11 +52,13 @@ const accionesHtml = `
         <div class="grid gap-4 sm:grid-cols-2">
             <div>
                 <label for="nombre" class="etiqueta">Nombre completo *</label>
-                <input type="text" id="nombre" name="nombre" value="<%= usr.nombre %>" class="campo" required>
+                <input type="text" id="nombre" name="nombre" value="<%= usr.nombre %>" class="campo" required <%= bloquearMaestro ? 'readonly' : '' %>>
             </div>
             <div>
                 <label for="correo" class="etiqueta">Correo electrónico *</label>
-                <input type="email" id="correo" name="correo" value="<%= usr.correo %>" class="campo" required>
+                <input type="email" id="correo" name="correo" value="<%= usr.correo %>" class="campo"
+                       data-correo-permitido <%= esCorreoLegacyRialto ? 'data-permitir-legacy-rialto="1"' : '' %>
+                       placeholder="nombre@correo.com" required <%= bloquearMaestro ? 'readonly' : '' %>>
             </div>
             <div>
                 <label for="cedula" class="etiqueta">Cédula de identidad</label>
@@ -79,7 +84,7 @@ const accionesHtml = `
                 <label for="direccion" class="etiqueta">Dirección de habitación</label>
                 <input type="text" id="direccion" name="direccion" value="<%= usr.direccion || '' %>" class="campo" placeholder="Ciudad, estado">
             </div>
-            <% if (!esMiCuenta) { %>
+            <% if (!esMiCuenta && !esMaestro) { %>
                 <div>
                     <label for="rol" class="etiqueta">Rol en el sistema</label>
                     <select id="rol" name="rol" class="campo">
@@ -96,6 +101,13 @@ const accionesHtml = `
                         <option value="inactivo" <%= usr.estado === 'inactivo' ? 'selected' : '' %>>Inactivo</option>
                     </select>
                 </div>
+            <% } else if (esMaestro) { %>
+                <div class="sm:col-span-2">
+                    <div class="aviso aviso-info" role="status">
+                        <%- h.iconSvg('escudo', 'mt-0.5 size-5 shrink-0') %>
+                        <p class="text-sm"><strong>Cuenta de Administrador Maestro (admin).</strong> Mantiene acceso completo de recuperación para emergencias y no puede desactivarse.</p>
+                    </div>
+                </div>
             <% } %>
         </div>
 
@@ -111,12 +123,14 @@ const accionesHtml = `
             </div>
         <% } %>
 
-        <div class="flex flex-wrap justify-end gap-2">
-            <button class="btn btn-sol">Guardar datos del perfil</button>
-        </div>
+        <% if (!bloquearMaestro) { %>
+            <div class="flex flex-wrap justify-end gap-2">
+                <button class="btn btn-sol">Guardar datos del perfil</button>
+            </div>
+        <% } %>
     </form>
 
-    <div class="space-y-6">
+    <div class="min-w-0 space-y-6">
         <div class="lobulo space-y-4 p-6">
             <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -162,13 +176,17 @@ const accionesHtml = `
                 </div>
             <% } %>
 
-            <form method="POST" action="/admin/usuarios/<%= usr.id %>/codigos-respaldo"
-                  <%- codigosDisponibles > 0 ? `data-confirmar="Esto anulará el código anterior de ${usr.nombre} y generará uno nuevo. ¿Continuar?"` : '' %>>
-                <button class="btn <%= codigosDisponibles > 0 ? 'btn-linea' : 'btn-tierra' %> w-full">
-                    <%- h.iconSvg('escudo', 'size-4 shrink-0') %>
-                    <%= codigosDisponibles > 0 ? 'Regenerar código de respaldo' : 'Generar código de respaldo' %>
-                </button>
-            </form>
+            <% if (!bloquearMaestro) { %>
+                <form method="POST" action="/admin/usuarios/<%= usr.id %>/codigos-respaldo"
+                      <%- codigosDisponibles > 0 ? `data-confirmar="Esto anulará el código anterior de ${usr.nombre} y generará uno nuevo. ¿Continuar?"` : '' %>>
+                    <button class="btn <%= codigosDisponibles > 0 ? 'btn-linea' : 'btn-tierra' %> w-full">
+                        <%- h.iconSvg('escudo', 'size-4 shrink-0') %>
+                        <%= codigosDisponibles > 0 ? 'Regenerar código de respaldo' : 'Generar código de respaldo' %>
+                    </button>
+                </form>
+            <% } else { %>
+                <p class="text-xs text-tinta-suave">Solo el Administrador Maestro (admin) puede generar sus códigos de respaldo.</p>
+            <% } %>
         </div>
 
         <div class="lobulo space-y-4 p-6">
@@ -176,8 +194,10 @@ const accionesHtml = `
             <% if (esMiCuenta) { %>
                 <p class="text-sm text-tinta-suave">Por seguridad, para cambiar tu propia contraseña debes confirmar tu clave actual.</p>
                 <a href="/cambiar-contrasena" class="btn btn-sol w-full">Ir a cambiar mi contraseña</a>
+            <% } else if (bloquearMaestro) { %>
+                <p class="text-sm text-tinta-suave">Solo el Administrador Maestro (admin) puede modificar su propia clave de acceso.</p>
             <% } else { %>
-                <p class="text-sm text-tinta-suave">Asigna una nueva contraseña temporal si <strong><%= usr.nombre %></strong> olvidó su acceso.</p>
+                <p class="text-sm text-tinta-suave">Asigna una nueva contraseña temporal si <strong><%= usr.nombre %></strong> olvidó su acceso o necesita reactivar la cuenta.</p>
                 <form method="POST" action="/admin/usuarios/<%= usr.id %>/contrasena"
                       data-confirmar="¿Restablecer la contraseña de <%= usr.nombre %> (<%= usr.correo %>)?"
                       class="space-y-3">
@@ -186,6 +206,10 @@ const accionesHtml = `
                         <label for="nueva_contrasena" class="etiqueta">Nueva contraseña *</label>
                         <input type="password" id="nueva_contrasena" name="nueva_contrasena" class="campo" placeholder="Mínimo 8 caracteres" required minlength="8" autocomplete="new-password">
                     </div>
+                    <label class="flex items-center gap-2 text-xs text-tinta-suave">
+                        <input type="checkbox" name="activar_cuenta" value="1" checked>
+                        Habilitar acceso si la cuenta estaba desactivada
+                    </label>
                     <button class="btn btn-sol w-full">Restablecer contraseña</button>
                 </form>
             <% } %>
@@ -193,7 +217,7 @@ const accionesHtml = `
     </div>
 </div>
 
-<div class="lobulo mt-6 overflow-hidden">
+<div class="lobulo mt-6 min-w-0">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-linea px-5 py-4">
         <div>
             <h2 class="seccion-titulo">Últimas acciones registradas en bitácora</h2>
@@ -203,23 +227,25 @@ const accionesHtml = `
             Ver todo en Registro de cambios
         </a>
     </div>
-    <table class="tabla">
-        <thead><tr><th>Fecha</th><th>Acción</th><th>Módulo</th><th>Detalle</th></tr></thead>
-        <tbody>
-            <% if (actividadReciente.length === 0) { %>
-                <tr><td colspan="4" class="text-center text-sm text-tinta-suave py-6">Sin eventos registrados todavía para este usuario.</td></tr>
-            <% } else { %>
-                <% for (const ev of actividadReciente) { %>
-                    <tr>
-                        <td class="whitespace-nowrap text-sm"><%= h.formatFechaHora(ev.fecha) %></td>
-                        <td class="font-bold"><%= ev.accion %></td>
-                        <td><%= ev.entidad %></td>
-                        <td class="text-sm"><%= ev.detalle %></td>
-                    </tr>
+    <div class="overflow-x-auto">
+        <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Acción</th><th>Módulo</th><th>Detalle</th></tr></thead>
+            <tbody>
+                <% if (actividadReciente.length === 0) { %>
+                    <tr><td colspan="4" class="text-center text-sm text-tinta-suave py-6">Sin eventos registrados todavía para este usuario.</td></tr>
+                <% } else { %>
+                    <% for (const ev of actividadReciente) { %>
+                        <tr>
+                            <td class="whitespace-nowrap text-sm"><%= h.formatFechaHora(ev.fecha) %></td>
+                            <td class="font-bold"><%= ev.accion %></td>
+                            <td><%= ev.entidad %></td>
+                            <td class="text-sm"><%= ev.detalle %></td>
+                        </tr>
+                    <% } %>
                 <% } %>
-            <% } %>
-        </tbody>
-    </table>
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <%- include('../../partials/layout-bottom') %>

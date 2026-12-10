@@ -24,15 +24,26 @@ function normalizarIdentificacion(input: string): string {
 function buscarUsuarioPorIdentificador(entrada: string): Usuario | undefined {
   const limpio = entrada.trim();
   if (!limpio) return undefined;
+  if (limpio.toLowerCase() === 'admin') {
+    return db.usuarios.find((u) => u.rol === 'admin' || u.correo.toLowerCase() === 'admin@gmail.com');
+  }
   if (limpio.includes('@')) {
     return db.usuarios.find((u) => u.correo.toLowerCase() === limpio.toLowerCase());
   }
   const idNorm = normalizarIdentificacion(limpio);
-  const porCedula = db.usuarios.find(
-    (u) => u.cedula && normalizarIdentificacion(u.cedula) === idNorm
-  );
+  const soloDigitos = /^\d{6,10}$/.test(limpio) ? limpio : null;
+  const porCedula = db.usuarios.find((u) => {
+    if (!u.cedula) return false;
+    const norm = normalizarIdentificacion(u.cedula);
+    if (norm === idNorm) return true;
+    return soloDigitos ? norm.endsWith(`-${soloDigitos}`) : false;
+  });
   if (porCedula) return porCedula;
-  const cli = db.clientes.find((c) => c.identificacion.toUpperCase() === idNorm);
+  const cli = db.clientes.find((c) => {
+    const norm = c.identificacion.toUpperCase();
+    if (norm === idNorm) return true;
+    return soloDigitos ? norm.endsWith(`-${soloDigitos}`) : false;
+  });
   if (cli?.id_usuario) {
     return db.usuarios.find((u) => u.id === cli.id_usuario);
   }
@@ -50,7 +61,7 @@ authRouter.get('/ingresar', (req, res) => {
   res.render('auth/login', { intended: req.session?.intended || '' });
 });
 
-authRouter.post('/ingresar', (req, res) => {
+authRouter.post('/ingresar', async (req, res) => {
   const entrada = String(req.body.usuario || '').trim();
   const pass = String(req.body.contrasena || '');
   const usuario = buscarUsuarioPorIdentificador(entrada);
@@ -82,13 +93,29 @@ authRouter.post('/ingresar', (req, res) => {
   delete req.session.intended;
   req.session.userId = usuario.id;
   db.registrarCambio(usuario, 'Inicio de sesión', 'Acceso', `${usuario.correo} (${db.nombreRol(usuario.rol)})`);
+  await guardarAhora();
 
-  const destino =
-    intended && !intended.includes('/ingresar')
-      ? intended
-      : db.esPersonal(usuario)
-        ? '/gestion/tablero'
-        : '/mi-cuenta/pedidos';
+  const destinoPorDefecto = db.esPersonal(usuario) ? '/gestion/tablero' : '/mi-cuenta/pedidos';
+  let destino = destinoPorDefecto;
+  if (
+    intended &&
+    intended.startsWith('/') &&
+    !intended.startsWith('//') &&
+    !intended.includes('/ingresar') &&
+    !/\/(datos|sugerencias|stock)(\?|$)/i.test(intended)
+  ) {
+    const soloDir = ['/admin/configuracion', '/admin/usuarios', '/admin/registro-de-cambios', '/admin/respaldos'].some(
+      (p) => intended.startsWith(p)
+    );
+    const esAreaGestion = intended.startsWith('/gestion') || intended.startsWith('/admin');
+    if (esAreaGestion && !db.esPersonal(usuario)) {
+      destino = destinoPorDefecto;
+    } else if (soloDir && !db.esDirectivo(usuario)) {
+      destino = destinoPorDefecto;
+    } else {
+      destino = intended;
+    }
+  }
 
   req.session.save(() => {
     res.redirect(destino);
@@ -139,9 +166,11 @@ authRouter.post('/registro', (req, res) => {
   db.usuarios.push(nuevoUsuario);
 
   const existente = db.clientes.find((c) => c.identificacion.toUpperCase() === d.identificacion);
+  const ahora = new Date();
   if (existente && !existente.id_usuario) {
     existente.id_usuario_solicitante = nuevoUsuario.id;
-    existente.solicitud_vinculacion_en = new Date();
+    existente.solicitud_vinculacion_en = ahora;
+    existente.updatedAt = ahora;
   } else if (!existente) {
     const newCliId = Math.max(0, ...db.clientes.map((c) => c.id)) + 1;
     db.clientes.push({
@@ -157,6 +186,9 @@ authRouter.post('/registro', (req, res) => {
       credito_habilitado: false,
       limite_credito: null,
       plazo_credito_dias: 30,
+      notas: [],
+      createdAt: ahora,
+      updatedAt: ahora,
     });
   }
 
@@ -176,7 +208,7 @@ authRouter.post('/recuperar-contrasena', async (req, res) => {
   db.registrarCambio(`Visitante (${dato})`, 'Recuperación', 'Acceso', `Solicitud de recuperación para ${dato}`);
   await guardarAhora();
   flashRedirect(req, res, '/ingresar', {
-    exito: 'Solicitud registrada. Si eres personal de la empresa, el Directivo puede asignarte una nueva contraseña desde Administración → Usuarios. Si eres cliente, te contactaremos por tus canales registrados.',
+    exito: 'Solicitud registrada. Si eres personal de la empresa, el Directivo puede habilitar tu acceso y asignarte una nueva contraseña desde Administración → Usuarios. Si eres cliente, te contactaremos por tus canales registrados.',
   });
 });
 
@@ -324,6 +356,7 @@ authRouter.post('/salir', requireAuth, (req, res) => {
   const usr = req.usuario!;
   db.registrarCambio(usr, 'Cierre de sesión', 'Acceso', usr.correo);
   delete req.session.userId;
+  delete req.session.intended;
   flashRedirect(req, res, '/', { exito: 'Cerraste sesión correctamente.' });
 });
 

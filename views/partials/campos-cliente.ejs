@@ -8,30 +8,34 @@ const errs = (typeof errors !== 'undefined' && errors) ? errors : {};
 const tipoActual = oldVals.tipo_identificacion || rec.tipo_identificacion || 'V';
 const maxDocActual = (tipoActual === 'V' || tipoActual === 'E') ? 9 : 10;
 const minDocActual = (tipoActual === 'J' || tipoActual === 'G') ? 8 : 6;
+const fiscalBloqueado = typeof bloquearFiscal !== 'undefined' && Boolean(bloquearFiscal);
 %>
 <div class="grid gap-4 sm:grid-cols-2">
     <div class="<%= col %>">
         <label for="numero_identificacion" class="etiqueta">Cédula o RIF *</label>
-        <div class="flex gap-2 <%= errs.identificacion ? 'grupo-invalido' : '' %>">
+        <div class="flex gap-2 grupo-validacion <%= errs.identificacion ? 'grupo-invalido' : '' %>">
             <label for="tipo_identificacion" class="sr-only">Tipo de documento</label>
-            <select id="tipo_identificacion" name="tipo_identificacion" class="campo !w-24 shrink-0" required data-tipo-documento="#numero_identificacion">
+            <% if (fiscalBloqueado) { %>
+                <input type="hidden" name="tipo_identificacion" value="<%= tipoActual %>">
+            <% } %>
+            <select id="tipo_identificacion" <%= fiscalBloqueado ? 'disabled' : 'name="tipo_identificacion"' %> class="campo !w-24 shrink-0 <%= fiscalBloqueado ? '!bg-agua cursor-not-allowed' : '' %>" required data-tipo-documento="#numero_identificacion">
                 <% for (const v of ['V', 'E', 'J', 'G', 'P']) { %>
                     <option value="<%= v %>" <%= tipoActual === v ? 'selected' : '' %>><%= v %></option>
                 <% } %>
             </select>
             <input type="text" id="numero_identificacion" name="numero_identificacion" value="<%= oldVals.numero_identificacion || rec.numero_identificacion || '' %>"
-                   class="campo cifra <%= errs.identificacion ? 'is-invalid' : '' %>"
+                   class="campo cifra <%= errs.identificacion ? 'is-invalid' : '' %> <%= fiscalBloqueado ? '!bg-agua cursor-not-allowed' : '' %>"
                    required inputmode="numeric" pattern="[0-9]{<%= minDocActual %>,<%= maxDocActual %>}" minlength="<%= minDocActual %>" maxlength="<%= maxDocActual %>"
-                   data-solo-numeros placeholder="12345678" autocomplete="off"
+                   data-solo-numeros placeholder="12345678" autocomplete="off" <%= fiscalBloqueado ? 'readonly' : '' %>
                    aria-describedby="ayuda-identificacion">
         </div>
         <p class="error-campo <%= errs.identificacion ? '!block' : '' %>"><%= errs.identificacion || 'Solo números (6 a 9 dígitos para V/E; 8 a 10 para J/G).' %></p>
-        <p class="ayuda" id="ayuda-identificacion">V/E: cédula (6–9 dígitos) · J/G: RIF con último dígito sin guion (8–10 dígitos).</p>
+        <p class="ayuda" id="ayuda-identificacion"><%= fiscalBloqueado ? 'Bloqueado por tener ventas confirmadas o crédito.' : 'V/E: cédula (6–9 dígitos) · J/G: RIF con último dígito sin guion (8–10 dígitos).' %></p>
     </div>
     <div class="<%= col %>">
         <label for="nombre" class="etiqueta">Nombre o razón social *</label>
         <input type="text" id="nombre" name="nombre" value="<%= oldVals.nombre || rec.nombre || '' %>"
-               class="campo <%= errs.nombre ? 'is-invalid' : '' %>" required minlength="3" maxlength="150" autocomplete="name">
+               class="campo <%= errs.nombre ? 'is-invalid' : '' %> <%= fiscalBloqueado ? '!bg-agua cursor-not-allowed' : '' %>" required minlength="3" maxlength="150" autocomplete="name" <%= fiscalBloqueado ? 'readonly' : '' %>>
         <p class="error-campo <%= errs.nombre ? '!block' : '' %>"><%= errs.nombre || 'Escribe tu nombre (mínimo 3 letras).' %></p>
     </div>
     <div class="<%= col %>">
@@ -45,8 +49,10 @@ const minDocActual = (tipoActual === 'J' || tipoActual === 'G') ? 8 : 6;
     <div class="<%= col %>">
         <label for="correo" class="etiqueta">Correo <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? '*' : '(opcional)' %></label>
         <input type="email" id="correo" name="correo" value="<%= oldVals.correo || rec.correo || '' %>"
-               class="campo <%= errs.correo ? 'is-invalid' : '' %>" maxlength="150" autocomplete="email" <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? 'required' : '' %>>
-        <p class="error-campo <%= errs.correo ? '!block' : '' %>"><%= errs.correo || 'Escribe un correo válido.' %></p>
+               class="campo <%= errs.correo ? 'is-invalid' : '' %>" maxlength="150" autocomplete="email"
+               data-correo-permitido placeholder="nombre@correo.com"
+               <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? 'required' : '' %>>
+        <p class="error-campo <%= errs.correo ? '!block' : '' %>"><%= errs.correo || 'Ingresa un correo electrónico válido.' %></p>
     </div>
     <% } %>
     <div class="sm:col-span-2">

@@ -1,36 +1,97 @@
 <%- include('../../partials/layout-top', { titulo: 'Clientes' }) %>
+<%
+const qsExp = q ? '?q=' + encodeURIComponent(q) : '';
+const puedeAdmin = db.puedeAdministrar(usuario);
+const listaElegibles = typeof elegibles5Meses !== 'undefined' ? elegibles5Meses : [];
+const fechaCorte = typeof corte5Meses !== 'undefined' ? corte5Meses : db.fechaCorte5Meses();
+%>
 <%- include('../../partials/encabezado', {
     titulo: 'Clientes',
-    subtituloHtml: 'Directorio de clientes registrados y compradores del mostrador.',
-    accionesHtml: `<a href="/gestion/clientes/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo cliente</a>`
+    subtituloHtml: 'Directorio de clientes registrados, alertas internas y retención de datos.',
+    accionesHtml: `
+      <a href="/gestion/clientes/exportar${qsExp}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/gestion/clientes/pdf${qsExp}?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+      <a href="/gestion/clientes/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo cliente</a>
+    `
 }) %>
+
+<% if (puedeAdmin) { %>
+    <div class="lobulo mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <p class="font-bold">Depuración por inactividad (más de 5 meses)</p>
+            <p class="apoyo text-sm">
+                Fecha de corte: <strong class="cifra"><%= h.formatFecha(fechaCorte) %></strong>.
+                <% if (listaElegibles.length > 0) { %>
+                    Hay <strong class="cifra text-coral-tinta"><%= listaElegibles.length %></strong>
+                    <%= listaElegibles.length === 1 ? 'cliente elegible' : 'clientes elegibles' %> sin actividad reciente ni deudas pendientes.
+                <% } else { %>
+                    Actualmente no hay clientes inactivos mayores a 5 meses pendientes por depurar.
+                <% } %>
+            </p>
+        </div>
+        <% if (listaElegibles.length > 0) { %>
+            <form method="POST" action="/gestion/clientes/depurar-antiguos"
+                  data-confirmar="¿Eliminar permanentemente los datos personales de <%= listaElegibles.length %> cliente(s) con más de 5 meses sin actividad? Sus pedidos históricos conservarán sus montos sin datos personales.">
+                <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta shrink-0">
+                    <%- h.iconSvg('papelera', 'size-4') %> Depurar (+5 meses)
+                </button>
+            </form>
+        <% } %>
+    </div>
+<% } %>
 
 <form method="GET" action="/gestion/clientes" class="mb-5 flex flex-wrap gap-2">
     <input type="search" name="q" value="<%= q %>" class="campo max-w-sm" placeholder="Buscar por nombre o cédula/RIF">
     <button class="btn btn-tierra">Buscar</button>
 </form>
 
-<div class="lobulo overflow-hidden">
-    <table class="tabla">
-        <thead><tr><th>Identificación</th><th>Nombre</th><th>Teléfono</th><th>Crédito</th><th class="text-right">Pedidos</th><th></th></tr></thead>
-        <tbody>
-            <% if (clientes.length === 0) { %>
-                <tr><td colspan="6" class="apoyo py-8 text-center">No se encontraron clientes.</td></tr>
-            <% } else { %>
-                <% for (const c of clientes) { %>
-                    <% const nPed = db.pedidos.filter(p => !p.deletedAt && p.id_cliente === c.id).length; %>
-                    <tr>
-                        <td class="codigo"><%= c.identificacion %></td>
-                        <td><a href="/gestion/clientes/<%= c.id %>" class="enlace font-bold"><%= c.nombre %></a></td>
-                        <td class="cifra"><%= c.telefono %></td>
-                        <td><%= c.credito_habilitado ? `Sí (${c.limite_credito ? h.formatUsd(c.limite_credito) : 'Sin límite'})` : 'No' %></td>
-                        <td class="text-right cifra"><%= nPed %></td>
-                        <td class="text-right"><a href="/gestion/clientes/<%= c.id %>/editar" class="btn btn-linea btn-mini">Editar</a></td>
-                    </tr>
+<div class="lobulo min-w-0">
+    <div class="overflow-x-auto">
+        <table class="tabla">
+            <thead><tr><th>Identificación</th><th>Nombre y alertas</th><th>Teléfono</th><th>Crédito</th><th>Últ. actividad</th><th class="text-right">Pedidos</th><th></th></tr></thead>
+            <tbody>
+                <% if (clientes.length === 0) { %>
+                    <tr><td colspan="7" class="apoyo py-8 text-center">No se encontraron clientes.</td></tr>
+                <% } else { %>
+                    <% for (const c of clientes) { %>
+                        <%
+                          const nPed = db.pedidos.filter(p => !p.deletedAt && p.id_cliente === c.id).length;
+                          const notasCli = c.notas || [];
+                          const alertasCli = notasCli.filter(n => h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.alerta);
+                        %>
+                        <tr>
+                            <td class="codigo whitespace-nowrap"><%= c.identificacion %></td>
+                            <td>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <a href="/gestion/clientes/<%= c.id %>" class="enlace font-bold"><%= c.nombre %></a>
+                                    <% if (alertasCli.length > 0) { %>
+                                        <span class="estado estado-agotado" title="<%= alertasCli[0].texto %>">Alerta (<%= alertasCli.length %>)</span>
+                                    <% } else if (notasCli.length > 0) { %>
+                                        <span class="estado estado-info">Notas (<%= notasCli.length %>)</span>
+                                    <% } %>
+                                </div>
+                            </td>
+                            <td class="cifra whitespace-nowrap"><%= c.telefono %></td>
+                            <td><%= c.credito_habilitado ? `Sí (${c.limite_credito ? h.formatUsd(c.limite_credito) : 'Sin límite'})` : 'No' %></td>
+                            <td class="cifra whitespace-nowrap text-sm"><%= h.formatFecha(db.ultimaActividadCliente(c)) %></td>
+                            <td class="text-right cifra"><%= nPed %></td>
+                            <td class="text-right">
+                                <div class="inline-flex flex-wrap justify-end gap-1.5">
+                                    <a href="/gestion/clientes/<%= c.id %>/editar" class="btn btn-linea btn-mini">Editar</a>
+                                    <% if (puedeAdmin) { %>
+                                        <form method="POST" action="/gestion/clientes/<%= c.id %>?_method=DELETE"
+                                              data-confirmar="¿Eliminar el registro del cliente <%= c.nombre %> (<%= c.identificacion %>)?">
+                                            <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Eliminar</button>
+                                        </form>
+                                    <% } %>
+                                </div>
+                            </td>
+                        </tr>
+                    <% } %>
                 <% } %>
-            <% } %>
-        </tbody>
-    </table>
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <%- include('../../partials/layout-bottom') %>

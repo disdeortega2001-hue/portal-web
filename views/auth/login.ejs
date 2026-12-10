@@ -27,10 +27,9 @@ const desdePanel = typeof intended !== 'undefined' && intended && (intended.incl
 
     <form method="POST" action="/ingresar" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
         <div>
-            <label for="usuario" class="etiqueta">Cédula o RIF</label>
-            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required autofocus autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ej. V-12345678 o usuario@correo.com">
+            <label for="usuario" class="etiqueta">Cédula, RIF o correo</label>
+            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required autofocus autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Ej. V-12345678 o nombre@correo.com">
             <p class="error-campo"><%= errs.usuario || 'Escribe tu cédula, RIF o correo.' %></p>
-            <p class="ayuda">Personal de Rialto 7: escribe tu correo.</p>
         </div>
         <div>
             <div class="flex items-baseline justify-between gap-3">

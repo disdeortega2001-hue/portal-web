@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import * as XLSX from 'xlsx';
 import { db } from '../store/db.ts';
-import { guardarAhora, type PersistedSnapshot } from '../store/persistencia.ts';
+import { guardarAhora, usaPostgres, type PersistedSnapshot } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
@@ -16,10 +18,104 @@ import { sincronizarTasaBcv } from '../services/bcv.ts';
 import type { Producto, RolUsuario } from '../types.ts';
 
 export const adminRouter = Router();
-const adminGuard = requireRole('administrativo', 'directivo');
-const directivoGuard = requireRole('directivo');
+const adminGuard = requireRole('administrativo', 'directivo', 'admin');
+const directivoGuard = requireRole('directivo', 'admin');
 
-const respaldosEnMemoria: { nombre: string; fecha: Date; resumen: string; json: string }[] = [];
+interface RespaldoItem {
+  nombre: string;
+  fecha: Date;
+  resumen: string;
+  json: string;
+}
+
+const RESPALDOS_DIR = path.resolve(process.cwd(), 'data', 'respaldos');
+const respaldosEnMemoria: RespaldoItem[] = [];
+
+function resumenDeSnapshot(snap: PersistedSnapshot): string {
+  const prods = Array.isArray(snap.productos) ? snap.productos.length : 0;
+  const peds = Array.isArray(snap.pedidos) ? snap.pedidos.length : 0;
+  const regs = Array.isArray(snap.registros) ? snap.registros.length : 0;
+  return `${prods} productos · ${peds} pedidos · ${regs} eventos`;
+}
+
+function esSnapshotValido(snap: unknown): snap is PersistedSnapshot {
+  if (!snap || typeof snap !== 'object') return false;
+  const s = snap as PersistedSnapshot;
+  return (
+    Array.isArray(s.productos) &&
+    Array.isArray(s.usuarios) &&
+    Array.isArray(s.clientes) &&
+    Array.isArray(s.categorias)
+  );
+}
+
+function guardarArchivoRespaldo(nombre: string, json: string): void {
+  try {
+    fs.mkdirSync(RESPALDOS_DIR, { recursive: true });
+    const destino = path.resolve(RESPALDOS_DIR, path.basename(nombre));
+    if (destino.startsWith(RESPALDOS_DIR + path.sep)) {
+      fs.writeFileSync(destino, json, 'utf8');
+    }
+  } catch (err) {
+    console.error('No se pudo escribir archivo de respaldo en disco:', err);
+  }
+}
+
+function listarRespaldos(): RespaldoItem[] {
+  const porNombre = new Map<string, RespaldoItem>();
+  for (const r of respaldosEnMemoria) {
+    porNombre.set(r.nombre, r);
+  }
+  try {
+    if (fs.existsSync(RESPALDOS_DIR)) {
+      const archivos = fs.readdirSync(RESPALDOS_DIR).filter((f) => /^[a-zA-Z0-9._-]+\.json$/.test(f));
+      for (const arch of archivos) {
+        if (porNombre.has(arch)) continue;
+        const full = path.resolve(RESPALDOS_DIR, arch);
+        if (!full.startsWith(RESPALDOS_DIR + path.sep)) continue;
+        const stat = fs.statSync(full);
+        const raw = fs.readFileSync(full, 'utf8');
+        let fecha = stat.mtime;
+        let resumen = 'Respaldo en disco';
+        try {
+          const parsed = JSON.parse(raw) as PersistedSnapshot & { fecha?: string };
+          if (parsed.fecha) {
+            const d = new Date(parsed.fecha);
+            if (!Number.isNaN(d.getTime())) fecha = d;
+          }
+          resumen = resumenDeSnapshot(parsed);
+        } catch {
+          // Mantener metadata del archivo
+        }
+        porNombre.set(arch, { nombre: arch, fecha, resumen, json: raw });
+      }
+    }
+  } catch (err) {
+    console.error('No se pudieron listar respaldos en disco:', err);
+  }
+  return Array.from(porNombre.values()).sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+}
+
+function leerRespaldoPorNombre(nombreRaw: string): RespaldoItem | null {
+  const safe = path.basename(nombreRaw);
+  if (!/^[a-zA-Z0-9._-]+\.json$/.test(safe)) return null;
+  const enMem = respaldosEnMemoria.find((x) => x.nombre === safe);
+  if (enMem) return enMem;
+  try {
+    const full = path.resolve(RESPALDOS_DIR, safe);
+    if (!full.startsWith(RESPALDOS_DIR + path.sep) || !fs.existsSync(full)) return null;
+    const raw = fs.readFileSync(full, 'utf8');
+    const stat = fs.statSync(full);
+    return {
+      nombre: safe,
+      fecha: stat.mtime,
+      resumen: 'Respaldo en disco',
+      json: raw,
+    };
+  } catch {
+    return null;
+  }
+}
 
 // ---- Productos (Administrativo + Directivo) ----
 adminRouter.get('/productos', adminGuard, (req, res) => {
@@ -221,6 +317,72 @@ adminRouter.get('/categorias', adminGuard, (_req, res) => {
   res.render('admin/categorias/index', { categorias: db.categorias.filter((c) => !c.deletedAt) });
 });
 
+adminRouter.get('/categorias/exportar', adminGuard, async (req, res) => {
+  const categorias = db.categorias.filter((c) => !c.deletedAt);
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Categorías',
+      titulo: 'Categorías de Productos',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      columnas: [
+        { header: 'ID', formato: 'entero' },
+        { header: 'Categoría', formato: 'texto' },
+        { header: 'Productos activos', formato: 'entero', totalsRowFunction: 'sum' },
+      ],
+      filas: categorias.map((cat) => [
+        cat.id,
+        cat.nombre,
+        db.productos.filter((p) => !p.deletedAt && p.id_categoria === cat.id).length,
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Categorias',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Categorías', `Excel (${categorias.length} categorías)`);
+  await enviarExcel(res, `categorias-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+adminRouter.get('/categorias/pdf', adminGuard, (req, res) => {
+  const categorias = db.categorias.filter((c) => !c.deletedAt);
+  const totalProds = categorias.reduce(
+    (s, cat) => s + db.productos.filter((p) => !p.deletedAt && p.id_categoria === cat.id).length,
+    0
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Categorías', `PDF (${categorias.length} categorías)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Categorías de Productos',
+    categoriaDoc: 'Administración · Catálogo',
+    volverUrl: '/admin/categorias',
+    excelUrl: '/admin/categorias/exportar',
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [['Categorías activas', String(categorias.length)]],
+    kpis: [
+      { etiqueta: 'Categorías', valor: String(categorias.length) },
+      { etiqueta: 'Productos asignados', valor: String(totalProds), destacado: true },
+    ],
+    secciones: [
+      {
+        titulo: `Listado de categorías (${categorias.length})`,
+        columnas: [
+          { titulo: 'ID', negrita: true },
+          { titulo: 'Nombre' },
+          { titulo: 'Productos asignados', derecha: true, negrita: true },
+        ],
+        filas: categorias.map((cat) => [
+          String(cat.id),
+          cat.nombre,
+          String(db.productos.filter((p) => !p.deletedAt && p.id_categoria === cat.id).length),
+        ]),
+        totales: categorias.length > 0 ? ['TOTAL', '', String(totalProds)] : [],
+      },
+    ],
+  });
+});
+
 adminRouter.post('/categorias', adminGuard, (req, res) => {
   const nombre = String(req.body.nombre || '').trim();
   if (nombre.length < 3) {
@@ -355,6 +517,87 @@ adminRouter.get('/usuarios', directivoGuard, (_req, res) => {
   res.render('admin/usuarios/index', { usuarios: db.usuarios, solicitudesRecuperacion });
 });
 
+adminRouter.get('/usuarios/exportar', directivoGuard, async (req, res) => {
+  const wb = crearLibroExcel();
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Usuarios',
+      titulo: 'Personal y Usuarios del Portal',
+      subtitulo: `Generado el ${h.formatFechaHora(new Date())} por ${req.usuario!.nombre}`,
+      columnas: [
+        { header: 'Nombre', formato: 'texto' },
+        { header: 'Correo', formato: 'texto' },
+        { header: 'Rol', formato: 'texto' },
+        { header: 'Estado', formato: 'texto' },
+        { header: 'Cédula', formato: 'texto' },
+        { header: 'Teléfono', formato: 'texto' },
+        { header: 'Cargo', formato: 'texto' },
+        { header: 'Departamento', formato: 'texto' },
+        { header: 'Fecha ingreso', formato: 'fecha' },
+      ],
+      filas: db.usuarios.map((u) => [
+        u.nombre,
+        u.correo,
+        db.nombreRol(u.rol),
+        u.estado.toUpperCase(),
+        u.cedula || '—',
+        u.telefono || '—',
+        u.cargo || '—',
+        u.departamento || '—',
+        u.fecha_ingreso ?? u.createdAt,
+      ]),
+      tablaNombre: 'Tabla_Usuarios',
+    },
+    1
+  );
+  db.registrarCambio(req.usuario!, 'Exportación', 'Usuarios', `Excel (${db.usuarios.length} cuentas)`);
+  await enviarExcel(res, `usuarios-${h.formatDateInput(new Date())}.xlsx`, wb);
+});
+
+adminRouter.get('/usuarios/pdf', directivoGuard, (req, res) => {
+  const activos = db.usuarios.filter((u) => u.estado === 'activo').length;
+  db.registrarCambio(req.usuario!, 'Exportación', 'Usuarios', `PDF (${db.usuarios.length} cuentas)`);
+  res.render('gestion/documento-tabla', {
+    titulo: 'Personal y Usuarios del Portal',
+    categoriaDoc: 'Dirección · Usuarios',
+    volverUrl: '/admin/usuarios',
+    excelUrl: '/admin/usuarios/exportar',
+    autoImprimir: req.query.auto === '1',
+    generadoEn: new Date(),
+    filtrosLista: [
+      ['Total cuentas', String(db.usuarios.length)],
+      ['Activas', String(activos)],
+    ],
+    kpis: [
+      { etiqueta: 'Total cuentas', valor: String(db.usuarios.length) },
+      { etiqueta: 'Cuentas activas', valor: String(activos), destacado: true },
+      { etiqueta: 'Personal interno', valor: String(db.usuarios.filter((u) => db.esPersonal(u)).length) },
+    ],
+    secciones: [
+      {
+        titulo: `Cuentas registradas (${db.usuarios.length})`,
+        columnas: [
+          { titulo: 'Nombre', negrita: true },
+          { titulo: 'Correo' },
+          { titulo: 'Rol' },
+          { titulo: 'Estado' },
+          { titulo: 'Teléfono' },
+          { titulo: 'Cargo' },
+        ],
+        filas: db.usuarios.map((u) => [
+          u.nombre,
+          u.correo,
+          db.nombreRol(u.rol),
+          u.estado.toUpperCase(),
+          u.telefono || '—',
+          u.cargo || '—',
+        ]),
+      },
+    ],
+  });
+});
+
 const ROLES_VALIDOS: RolUsuario[] = ['vendedor', 'administrativo', 'directivo', 'cliente'];
 
 adminRouter.post('/usuarios', directivoGuard, async (req, res) => {
@@ -368,8 +611,10 @@ adminRouter.post('/usuarios', directivoGuard, async (req, res) => {
   const cargo = String(req.body.cargo || '').trim() || null;
   const departamento = String(req.body.departamento || '').trim() || null;
 
-  if (!nombre || !correo.includes('@') || pass.length < 8) {
-    flashRedirect(req, res, '/admin/usuarios', { error: 'Completa nombre, correo válido y contraseña (mín. 8 caracteres).' });
+  if (!nombre || !h.esCorreoPermitido(correo) || pass.length < 8) {
+    flashRedirect(req, res, '/admin/usuarios', {
+      error: 'Completa nombre, correo electrónico válido y contraseña (mín. 8 caracteres).',
+    });
     return;
   }
   if (telefono.error) {
@@ -448,7 +693,17 @@ adminRouter.get('/usuarios/:id', directivoGuard, (req, res) => {
 
 adminRouter.put('/usuarios/:id', directivoGuard, async (req, res) => {
   const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
-  if (usr && usr.id !== req.usuario!.id) {
+  if (!usr) {
+    flashRedirect(req, res, '/admin/usuarios', { error: 'Usuario no encontrado.' });
+    return;
+  }
+  if (usr.rol === 'admin') {
+    flashRedirect(req, res, '/admin/usuarios', {
+      error: 'La cuenta de Administrador Maestro (admin) no puede desactivarse ni cambiar de rol.',
+    });
+    return;
+  }
+  if (usr.id !== req.usuario!.id) {
     usr.estado = req.body.estado === 'inactivo' ? 'inactivo' : 'activo';
     const rolReq = String(req.body.rol || '') as RolUsuario;
     if (ROLES_VALIDOS.includes(rolReq)) {
@@ -472,6 +727,13 @@ adminRouter.put('/usuarios/:id/perfil', directivoGuard, async (req, res) => {
     return;
   }
 
+  if (usr.rol === 'admin' && req.usuario!.rol !== 'admin') {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: 'Solo el Administrador Maestro (admin) puede editar su propia ficha.',
+    });
+    return;
+  }
+
   const nombre = String(req.body.nombre || '').trim();
   const correo = String(req.body.correo || '').trim().toLowerCase();
   const telefono = parseTelefonoOpcional(req.body.telefono);
@@ -485,6 +747,14 @@ adminRouter.put('/usuarios/:id/perfil', directivoGuard, async (req, res) => {
   if (!nombre || !correo.includes('@')) {
     flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
       error: 'Nombre y correo válido son obligatorios.',
+    });
+    return;
+  }
+  const esLegacyRialto =
+    usr.correo.toLowerCase().endsWith('@rialto7.test') && correo === usr.correo.toLowerCase();
+  if (!esLegacyRialto && !h.esCorreoPermitido(correo)) {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: 'Ingresa un correo electrónico válido.',
     });
     return;
   }
@@ -518,7 +788,7 @@ adminRouter.put('/usuarios/:id/perfil', directivoGuard, async (req, res) => {
     usr.fecha_ingreso = null;
   }
 
-  if (usr.id !== req.usuario!.id) {
+  if (usr.id !== req.usuario!.id && usr.rol !== 'admin') {
     usr.estado = req.body.estado === 'inactivo' ? 'inactivo' : 'activo';
     const rolReq = String(req.body.rol || '') as RolUsuario;
     if (ROLES_VALIDOS.includes(rolReq)) {
@@ -542,6 +812,12 @@ adminRouter.post('/usuarios/:id/codigos-respaldo', directivoGuard, async (req, r
   const usr = db.usuarios.find((u) => u.id === Number(req.params.id));
   if (!usr) {
     flashRedirect(req, res, '/admin/usuarios', { error: 'Usuario no encontrado.' });
+    return;
+  }
+  if (usr.rol === 'admin' && req.usuario!.rol !== 'admin') {
+    flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
+      error: 'Solo el Administrador Maestro (admin) puede generar sus propios códigos de respaldo.',
+    });
     return;
   }
   const { planos, hashes } = h.generarCodigosRespaldo(1);
@@ -568,6 +844,12 @@ adminRouter.post('/usuarios/:id/contrasena', directivoGuard, async (req, res) =>
     flashRedirect(req, res, '/admin/usuarios', { error: 'Usuario no encontrado.' });
     return;
   }
+  if (usr.rol === 'admin' && req.usuario!.rol !== 'admin') {
+    flashRedirect(req, res, volverUrl, {
+      error: 'Solo el Administrador Maestro (admin) puede modificar su propia contraseña.',
+    });
+    return;
+  }
   if (usr.id === req.usuario!.id) {
     flashRedirect(req, res, '/cambiar-contrasena', {
       error: 'Para cambiar tu propia contraseña, ingresa tu clave actual aquí.',
@@ -582,10 +864,21 @@ adminRouter.post('/usuarios/:id/contrasena', directivoGuard, async (req, res) =>
     return;
   }
   usr.contrasenaHash = bcrypt.hashSync(nueva, 8);
-  db.registrarCambio(req.usuario!, 'Restablecimiento de clave', 'Usuario', usr.correo);
+  const reactivar = req.body.activar_cuenta === '1' && usr.estado !== 'activo';
+  if (reactivar) {
+    usr.estado = 'activo';
+  }
+  db.registrarCambio(
+    req.usuario!,
+    'Restablecimiento de clave',
+    'Usuario',
+    `${usr.correo}${reactivar ? ' (cuenta reactivada)' : ''}`
+  );
   await guardarAhora();
   flashRedirect(req, res, volverUrl, {
-    exito: `Contraseña de ${usr.nombre} restablecida. Indícale ingresar con su nueva clave y cambiarla desde su menú.`,
+    exito: reactivar
+      ? `Contraseña de ${usr.nombre} restablecida y acceso reactivado. Indícale ingresar con su nueva clave y cambiarla desde su menú.`
+      : `Contraseña de ${usr.nombre} restablecida. Indícale ingresar con su nueva clave y cambiarla desde su menú.`,
   });
 });
 
@@ -713,29 +1006,359 @@ adminRouter.get('/registro-de-cambios/pdf', directivoGuard, (req, res) => {
 });
 
 adminRouter.get('/respaldos', directivoGuard, (_req, res) => {
-  res.render('admin/respaldos', { respaldos: respaldosEnMemoria });
+  res.render('admin/respaldos', {
+    respaldos: listarRespaldos(),
+    modoPersistencia: usaPostgres() ? 'PostgreSQL en la nube (permanente)' : 'Archivo local (data/rialto7-db.json)',
+    conteoActual: {
+      productos: db.productos.filter((p) => !p.deletedAt).length,
+      clientes: db.clientes.length,
+      pedidos: db.pedidos.filter((p) => !p.deletedAt).length,
+      cotizaciones: db.cotizaciones.length,
+      pagos: db.pagos.length,
+      usuarios: db.usuarios.length,
+      registros: db.registros.length,
+    },
+  });
 });
 
 adminRouter.post('/respaldos', directivoGuard, async (req, res) => {
   const fecha = new Date();
   const nombre = `respaldo-rialto7-${fecha.toISOString().replace(/[:.]/g, '-')}.json`;
+  const estado = db.exportarEstado();
+  const snapshot = {
+    fecha: fecha.toISOString(),
+    ...estado,
+  };
+  const json = JSON.stringify(snapshot, null, 2);
+  respaldosEnMemoria.unshift({
+    nombre,
+    fecha,
+    resumen: resumenDeSnapshot(estado),
+    json,
+  });
+  guardarArchivoRespaldo(nombre, json);
+  db.registrarCambio(req.usuario!, 'Respaldo', 'Sistema', nombre);
+  await guardarAhora();
+  flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${nombre} generado y guardado.` });
+});
+
+adminRouter.get('/respaldos/actual.json', directivoGuard, async (req, res) => {
+  const fecha = new Date();
+  const nombre = `respaldo-rialto7-${h.formatDateInput(fecha)}.json`;
   const snapshot = {
     fecha: fecha.toISOString(),
     ...db.exportarEstado(),
   };
-  respaldosEnMemoria.unshift({
-    nombre,
-    fecha,
-    resumen: `${db.productos.length} productos · ${db.pedidos.length} pedidos · ${db.registros.length} eventos`,
-    json: JSON.stringify(snapshot, null, 2),
-  });
-  db.registrarCambio(req.usuario!, 'Respaldo', 'Sistema', nombre);
+  db.registrarCambio(req.usuario!, 'Descarga respaldo', 'Sistema', nombre);
   await guardarAhora();
-  flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${nombre} generado.` });
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+  res.setHeader('Content-Type', 'application/json');
+  res.send(JSON.stringify(snapshot, null, 2));
+});
+
+adminRouter.get('/respaldos/excel-completo', directivoGuard, async (req, res) => {
+  const ahora = new Date();
+  const sub = `Copia de seguridad completa · Generado el ${h.formatFechaHora(ahora)} por ${req.usuario!.nombre}`;
+  const wb = crearLibroExcel();
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Productos',
+      titulo: 'Copia de Seguridad · Productos e Inventario',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Nombre', formato: 'texto' },
+        { header: 'Categoría', formato: 'texto' },
+        { header: 'Marca', formato: 'texto' },
+        { header: 'Precio USD', formato: 'usd' },
+        { header: 'Costo USD', formato: 'usd' },
+        { header: 'Stock', formato: 'entero', totalsRowFunction: 'sum' },
+        { header: 'Exento IVA', formato: 'texto' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: db.productos.map((p) => [
+        p.codigo_fabrica,
+        p.nombre,
+        db.categorias.find((c) => c.id === p.id_categoria)?.nombre ?? '—',
+        p.marca,
+        p.precio,
+        p.costo ?? 0,
+        p.stock,
+        p.exento_iva ? 'Sí' : 'No',
+        p.deletedAt ? 'Archivado' : p.activo ? 'Activo' : 'Inactivo',
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Copia_Productos',
+    },
+    1
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Clientes',
+      titulo: 'Copia de Seguridad · Clientes',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Identificación', formato: 'texto' },
+        { header: 'Nombre', formato: 'texto' },
+        { header: 'Teléfono', formato: 'texto' },
+        { header: 'Correo', formato: 'texto' },
+        { header: 'Dirección', formato: 'texto' },
+        { header: 'Crédito', formato: 'texto' },
+        { header: 'Límite USD', formato: 'usd' },
+        { header: 'Deuda USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Última actividad', formato: 'fecha' },
+        { header: 'Notas internas', formato: 'texto' },
+      ],
+      filas: db.clientes.map((c) => [
+        c.identificacion,
+        c.nombre,
+        c.telefono,
+        c.correo || '—',
+        c.direccion,
+        c.credito_habilitado ? `Sí (${c.plazo_credito_dias} días)` : 'No',
+        c.limite_credito ?? 0,
+        db.deudaCreditoUsd(c.id),
+        db.ultimaActividadCliente(c),
+        (c.notas || [])
+          .map((n) => `[${h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.etiqueta || n.categoria}] ${n.texto}`)
+          .join(' | ') || '—',
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Copia_Clientes',
+    },
+    2
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Pedidos',
+      titulo: 'Copia de Seguridad · Pedidos y Ventas',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Origen', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Total Bs.', formato: 'bs', totalsRowFunction: 'sum' },
+        { header: 'Abonado USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Saldo USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+        { header: 'Estado pago', formato: 'texto' },
+      ],
+      filas: db.pedidos.map((ped) => [
+        ped.codigo,
+        ped.fecha,
+        db.clientes.find((c) => c.id === ped.id_cliente)?.nombre ?? '—',
+        ped.origen,
+        ped.moneda_pago,
+        ped.total,
+        ped.total_bs,
+        db.abonadoUsd(ped),
+        db.saldoUsd(ped),
+        ped.deletedAt ? 'ARCHIVADO' : ped.estado.toUpperCase(),
+        ped.estado_pago.replace('_', ' ').toUpperCase(),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Copia_Pedidos',
+    },
+    3
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Cotizaciones',
+      titulo: 'Copia de Seguridad · Cotizaciones',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Código', formato: 'texto' },
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Cliente', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Total USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: db.cotizaciones.map((cot) => [
+        cot.codigo,
+        cot.fecha,
+        db.clientes.find((c) => c.id === cot.id_cliente)?.nombre ?? '—',
+        cot.moneda_pago,
+        cot.total,
+        cot.estado.toUpperCase(),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Copia_Cotizaciones',
+    },
+    4
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Pagos',
+      titulo: 'Copia de Seguridad · Pagos',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Pedido', formato: 'texto' },
+        { header: 'Método', formato: 'texto' },
+        { header: 'Referencia', formato: 'texto' },
+        { header: 'Moneda', formato: 'texto' },
+        { header: 'Monto original', formato: 'bs' },
+        { header: 'Equiv. USD', formato: 'usd', totalsRowFunction: 'sum' },
+        { header: 'Estado', formato: 'texto' },
+      ],
+      filas: db.pagos.map((p) => [
+        p.fecha_pago,
+        db.pedidos.find((ped) => ped.id === p.id_pedido)?.codigo ?? '—',
+        h.METODOS_PAGO[p.metodo]?.nombre || p.metodo,
+        p.referencia ?? '—',
+        p.moneda,
+        p.monto,
+        p.monto_usd,
+        p.estado.replace('_', ' ').toUpperCase(),
+      ]),
+      mostrarTotales: true,
+      tablaNombre: 'Tabla_Copia_Pagos',
+    },
+    5
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Movimientos',
+      titulo: 'Copia de Seguridad · Movimientos de Inventario',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Código', formato: 'texto' },
+        { header: 'Producto', formato: 'texto' },
+        { header: 'Tipo', formato: 'texto' },
+        { header: 'Cantidad', formato: 'entero' },
+        { header: 'Stock ant.', formato: 'entero' },
+        { header: 'Stock nuevo', formato: 'entero' },
+        { header: 'Motivo', formato: 'texto' },
+      ],
+      filas: db.movimientos.map((m) => {
+        const prod = db.productos.find((p) => p.id === m.id_producto);
+        return [
+          m.fecha,
+          prod?.codigo_fabrica ?? '—',
+          prod?.nombre ?? '—',
+          m.tipo.toUpperCase(),
+          m.cantidad,
+          m.stock_anterior,
+          m.stock_nuevo,
+          m.motivo,
+        ];
+      }),
+      tablaNombre: 'Tabla_Copia_Movimientos',
+    },
+    6
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Usuarios',
+      titulo: 'Copia de Seguridad · Personal y Usuarios',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Nombre', formato: 'texto' },
+        { header: 'Correo', formato: 'texto' },
+        { header: 'Rol', formato: 'texto' },
+        { header: 'Estado', formato: 'texto' },
+        { header: 'Cédula', formato: 'texto' },
+        { header: 'Teléfono', formato: 'texto' },
+        { header: 'Cargo', formato: 'texto' },
+        { header: 'Departamento', formato: 'texto' },
+      ],
+      filas: db.usuarios.map((u) => [
+        u.nombre,
+        u.correo,
+        db.nombreRol(u.rol),
+        u.estado,
+        u.cedula || '—',
+        u.telefono || '—',
+        u.cargo || '—',
+        u.departamento || '—',
+      ]),
+      tablaNombre: 'Tabla_Copia_Usuarios',
+    },
+    7
+  );
+
+  agregarHojaTabla(
+    wb,
+    {
+      nombre: 'Bitacora',
+      titulo: 'Copia de Seguridad · Registro de Cambios',
+      subtitulo: sub,
+      columnas: [
+        { header: 'Fecha', formato: 'fecha' },
+        { header: 'Usuario', formato: 'texto' },
+        { header: 'Acción', formato: 'texto' },
+        { header: 'Entidad', formato: 'texto' },
+        { header: 'Detalle', formato: 'texto' },
+      ],
+      filas: db.registros.map((r) => [r.fecha, r.usuario_nombre, r.accion, r.entidad, r.detalle]),
+      tablaNombre: 'Tabla_Copia_Bitacora',
+    },
+    8
+  );
+
+  db.registrarCambio(req.usuario!, 'Exportación', 'Copia completa', 'Excel integral (8 tablas)');
+  await guardarAhora();
+  await enviarExcel(res, `copia-completa-rialto7-${h.formatDateInput(ahora)}.xlsx`, wb);
+});
+
+adminRouter.post('/respaldos/subir', directivoGuard, uploadMemory.single('archivo_respaldo'), async (req, res) => {
+  if (!req.file || !req.file.originalname.toLowerCase().endsWith('.json')) {
+    flashRedirect(req, res, '/admin/respaldos', {
+      error: 'Selecciona un archivo de respaldo válido con extensión .json.',
+    });
+    return;
+  }
+  try {
+    const raw = req.file.buffer.toString('utf8');
+    const snap = JSON.parse(raw) as unknown;
+    if (!esSnapshotValido(snap)) {
+      flashRedirect(req, res, '/admin/respaldos', {
+        error: 'El archivo JSON no corresponde a una copia de seguridad válida de Rialto 7.',
+      });
+      return;
+    }
+    const nombre = `subido-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    db.importarEstado(snap);
+    db.registrarCambio(req.usuario!, 'Restauración desde archivo', 'Sistema', req.file.originalname);
+    guardarArchivoRespaldo(nombre, raw);
+    respaldosEnMemoria.unshift({
+      nombre,
+      fecha: new Date(),
+      resumen: resumenDeSnapshot(snap),
+      json: raw,
+    });
+    await guardarAhora();
+    flashRedirect(req, res, '/admin/respaldos', {
+      exito: `Copia «${req.file.originalname}» restaurada y guardada correctamente.`,
+    });
+  } catch {
+    flashRedirect(req, res, '/admin/respaldos', {
+      error: 'No se pudo leer el archivo JSON. Verifica que no esté dañado.',
+    });
+  }
 });
 
 adminRouter.get('/respaldos/:nombre', directivoGuard, (req, res) => {
-  const r = respaldosEnMemoria.find((x) => x.nombre === req.params.nombre);
+  const r = leerRespaldoPorNombre(String(req.params.nombre || ''));
   if (!r) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Respaldo no encontrado.' });
     return;
@@ -746,17 +1369,21 @@ adminRouter.get('/respaldos/:nombre', directivoGuard, (req, res) => {
 });
 
 adminRouter.post('/respaldos/:nombre/restaurar', directivoGuard, async (req, res) => {
-  const r = respaldosEnMemoria.find((x) => x.nombre === req.params.nombre);
+  const r = leerRespaldoPorNombre(String(req.params.nombre || ''));
   if (!r) {
     flashRedirect(req, res, '/admin/respaldos', { error: 'Respaldo no encontrado.' });
     return;
   }
   try {
-    const snap = JSON.parse(r.json) as PersistedSnapshot;
+    const snap = JSON.parse(r.json) as unknown;
+    if (!esSnapshotValido(snap)) {
+      flashRedirect(req, res, '/admin/respaldos', { error: 'El respaldo no tiene una estructura válida.' });
+      return;
+    }
     db.importarEstado(snap);
     db.registrarCambio(req.usuario!, 'Restauración', 'Sistema', r.nombre);
     await guardarAhora();
-    flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${r.nombre} restaurado correctamente.` });
+    flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${r.nombre} restaurado y guardado correctamente.` });
   } catch {
     flashRedirect(req, res, '/admin/respaldos', { error: 'No se pudo leer el respaldo.' });
   }

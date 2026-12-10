@@ -1,7 +1,11 @@
 <%- include('../../partials/layout-top', { titulo: 'Verificar cuentas' }) %>
 <%- include('../../partials/encabezado', {
     titulo: 'Verificar cuentas',
-    subtituloHtml: 'Clientes nuevos que se registraron con una cédula o RIF que ya tenía historial.'
+    subtituloHtml: 'Clientes nuevos que se registraron con una cédula o RIF que ya tenía historial.',
+    accionesHtml: `
+      <a href="/gestion/verificaciones/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/gestion/verificaciones/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+    `
 }) %>
 
 <% if (solicitudes.length === 0) { %>

@@ -12,8 +12,8 @@ import { db } from './src/store/db.ts';
 import {
   guardarAhora,
   inicializarPersistencia,
+  JsonFileSessionStore,
   PgSessionStore,
-  programarGuardado,
   usaPostgres,
 } from './src/store/persistencia.ts';
 import * as h from './src/services/helpers.ts';
@@ -51,7 +51,7 @@ const modoPersistencia = await inicializarPersistencia({
   importar: (snap) => db.importarEstado(snap),
 });
 
-const sessionStore = usaPostgres() ? new PgSessionStore() : new session.MemoryStore();
+const sessionStore = usaPostgres() ? new PgSessionStore() : new JsonFileSessionStore();
 const sessionSecret = process.env.SESSION_SECRET || 'rialto7-session-secret-local';
 
 const sessionMiddleware = session({
@@ -114,7 +114,7 @@ app.use((req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     res.on('finish', () => {
-      programarGuardado();
+      void guardarAhora();
     });
   }
   next();
