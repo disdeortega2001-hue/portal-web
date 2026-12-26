@@ -4,7 +4,7 @@ const puedeAdmin = db.puedeAdministrar(usuario);
 const notasCli = cliente.notas || [];
 const btnEliminarHtml = puedeAdmin
   ? `<form method="POST" action="/gestion/clientes/${cliente.id}?_method=DELETE" data-confirmar="¿Eliminar permanentemente el registro de ${h.escapeHtml(cliente.nombre)} (${h.escapeHtml(cliente.identificacion)})?">
-       <button class="btn btn-linea !border-coral-tinta !text-coral-tinta">${h.iconSvg('papelera', 'size-4')} Eliminar cliente</button>
+       <button class="herramienta herramienta-peligro w-full">${h.iconSvg('papelera', 'size-4')} Eliminar cliente</button>
      </form>`
   : '';
 %>
@@ -13,7 +13,7 @@ const btnEliminarHtml = puedeAdmin
     volverTexto: 'Clientes',
     titulo: cliente.nombre,
     subtituloHtml: `<span class="cifra">${h.escapeHtml(cliente.identificacion)} · ${h.escapeHtml(cliente.telefono)}</span>`,
-    accionesHtml: `<div class="flex flex-wrap gap-2"><a href="/gestion/pedidos/nuevo?cliente_id=${cliente.id}" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a><a href="/gestion/clientes/${cliente.id}/editar" class="btn btn-linea">${h.iconSvg('lapiz', 'size-4')} Editar</a>${btnEliminarHtml}</div>`
+    accionesHtml: `<a href="/gestion/pedidos/nuevo?cliente_id=${cliente.id}" class="herramienta herramienta-principal">${h.iconSvg('mas', 'size-4')} Nueva venta</a><a href="/gestion/clientes/${cliente.id}/editar" class="herramienta">${h.iconSvg('lapiz', 'size-4')} Editar</a>${btnEliminarHtml}`
 }) %>
 
 <div class="grid gap-6 xl:grid-cols-3">
@@ -130,7 +130,7 @@ const btnEliminarHtml = puedeAdmin
                     <% if (puedeAdmin) { %>
                         <form method="POST" action="/gestion/clientes/<%= cliente.id %>/notas/<%= n.id %>?_method=DELETE"
                               data-confirmar="¿Eliminar esta nota interna del cliente?">
-                            <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta shrink-0">Quitar</button>
+                            <button class="btn btn-linea btn-mini btn-peligro shrink-0">Quitar</button>
                         </form>
                     <% } %>
                 </li>

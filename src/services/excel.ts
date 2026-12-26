@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Response } from 'express';
+import { EMPRESA_RIF } from './helpers.ts';
 
 export type FormatoColumnaExcel = 'texto' | 'entero' | 'usd' | 'bs' | 'fecha';
 
@@ -70,7 +71,7 @@ export function agregarHojaTabla(wb: ExcelJS.Workbook, cfg: ConfigTablaExcel, id
 
   if (cfg.titulo) {
     const titleRow = ws.getRow(rowCursor);
-    titleRow.getCell(1).value = 'INVERSIONES RIALTO 7 C.A. — RIF J-30294462-1';
+    titleRow.getCell(1).value = `INVERSIONES RIALTO 7 C.A. — RIF ${EMPRESA_RIF}`;
     titleRow.getCell(1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF052B70' } };
     ws.mergeCells(rowCursor, 1, rowCursor, totalCols);
     rowCursor++;

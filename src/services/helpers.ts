@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import type { Producto } from '../types.ts';
+import { obtenerSecreto } from './secretos.ts';
 
-const SIGNING_SECRET = process.env.SIGNING_SECRET || 'rialto7-dev-signing-key-local';
+const SIGNING_SECRET = obtenerSecreto('SIGNING_SECRET');
 
 export const MARCAS_EXCLUSIVAS: Record<string, string> = {
   'Marchesan Tatu': 'img/marcas/marchesan-tatu.jpg',
@@ -110,6 +111,8 @@ export const CATEGORIAS_NOTA_CLIENTE: Record<
   },
 };
 
+export const EMPRESA_RIF = 'J-50668510-8';
+
 export function formatNumVe(v: number | string, decimals = 2): string {
   const num = Number(v || 0);
   return num.toLocaleString('es-VE', {
@@ -170,9 +173,9 @@ export function primerNombre(nombre: string | null | undefined): string {
   return String(nombre ?? '').trim().split(/\s+/)[0] || '';
 }
 
-export function esCorreoPermitido(correo: string | null | undefined): boolean {
-  const limpio = String(correo ?? '').trim().toLowerCase();
-  return /^[^\s@]+@(gmail|hotmail)\.com$/.test(limpio);
+/** Regla de la empresa: solo se aceptan correos de Gmail y Hotmail. */
+export function esCorreoValido(correo: string | null | undefined): boolean {
+  return /^[^\s@]+@(gmail|hotmail)\.com$/i.test(String(correo ?? '').trim());
 }
 
 export function normalizarTelefonoVe(telefono: string | null | undefined): string | null {

@@ -270,19 +270,15 @@ function aplicarFormatoTelefono(el) {
     }
 }
 
-function aplicarValidacionCorreoPermitido(el) {
+function aplicarValidacionCorreo(el) {
     const val = el.value.trim();
     if (!val && !el.required) {
         el.setCustomValidity('');
         return;
     }
-    const esPermitido = /^[^\s@]+@(gmail|hotmail)\.com$/i.test(val);
-    const esLegacy = el.dataset.permitirLegacyRialto === '1' && /^[^\s@]+@rialto7\.test$/i.test(val);
-    if (esPermitido || esLegacy) {
-        el.setCustomValidity('');
-    } else {
-        el.setCustomValidity('Ingresa un correo electrónico válido.');
-    }
+    // Igual que esCorreoValido en el servidor; el correo que ya tenía la cuenta se puede conservar
+    const valido = /^[^\s@]+@(gmail|hotmail)\.com$/i.test(val) || (val !== '' && val === el.defaultValue);
+    el.setCustomValidity(valido ? '' : 'Usa un correo de Gmail o Hotmail.');
 }
 
 document.addEventListener('input', (e) => {
@@ -291,8 +287,8 @@ document.addEventListener('input', (e) => {
 
     if (el.matches('[data-telefono]')) {
         aplicarFormatoTelefono(el);
-    } else if (el.matches('[data-correo-permitido]')) {
-        aplicarValidacionCorreoPermitido(el);
+    } else if (el.matches('[data-correo]')) {
+        aplicarValidacionCorreo(el);
     } else if (esSoloEntero(el)) {
         let limpio = el.value.replace(/\D/g, '');
         const maxLen = Number(el.getAttribute('maxlength') || 0);
@@ -312,8 +308,8 @@ document.addEventListener('change', (e) => {
     if (!(el instanceof HTMLInputElement)) return;
     if (el.matches('[data-telefono]')) {
         aplicarFormatoTelefono(el);
-    } else if (el.matches('[data-correo-permitido]')) {
-        aplicarValidacionCorreoPermitido(el);
+    } else if (el.matches('[data-correo]')) {
+        aplicarValidacionCorreo(el);
     }
 });
 
@@ -340,8 +336,8 @@ document.querySelectorAll('[data-tipo-documento]').forEach((sel) => {
 document.querySelectorAll('input[data-telefono]').forEach((el) => {
     if (el instanceof HTMLInputElement && el.value) aplicarFormatoTelefono(el);
 });
-document.querySelectorAll('input[data-correo-permitido]').forEach((el) => {
-    if (el instanceof HTMLInputElement && (el.value || el.required)) aplicarValidacionCorreoPermitido(el);
+document.querySelectorAll('input[data-correo]').forEach((el) => {
+    if (el instanceof HTMLInputElement && (el.value || el.required)) aplicarValidacionCorreo(el);
 });
 
 // Validación en vivo (HTML5). El servidor vuelve a validar todo.
@@ -527,3 +523,69 @@ Alpine.data('portada', (total, duracion = 6000) => ({
 
 window.Alpine = Alpine;
 Alpine.start();
+
+// Fotos: la de un teléfono pesa más de lo que acepta el servidor (4 MB). Se achica aquí, antes de enviarla.
+const MAX_BYTES = 4 * 1024 * 1024;
+const FOTOS_DIRECTAS = ['image/jpeg', 'image/png', 'image/webp'];
+const procesando = new WeakMap();
+
+async function achicarFoto(archivo) {
+    const imagen = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+    const escala = Math.min(1, 1800 / Math.max(imagen.width, imagen.height));
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.round(imagen.width * escala);
+    lienzo.height = Math.round(imagen.height * escala);
+    const ctx = lienzo.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+    ctx.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+    const blob = await new Promise((ok) => lienzo.toBlob(ok, 'image/jpeg', 0.85));
+    if (!blob) throw new Error('sin imagen');
+    return new File([blob], archivo.name.replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' });
+}
+
+async function prepararArchivo(campo) {
+    const archivo = campo.files[0];
+    if (!archivo) return;
+    const esFoto = archivo.type.startsWith('image/') || /\.(heic|heif)$/i.test(archivo.name);
+    let listo = archivo;
+    if (esFoto && (archivo.size > 1024 * 1024 || !FOTOS_DIRECTAS.includes(archivo.type))) {
+        try {
+            listo = await achicarFoto(archivo);
+        } catch {
+            if (!FOTOS_DIRECTAS.includes(archivo.type)) {
+                campo.value = '';
+                mostrarAviso('Ese formato de foto no se puede abrir aquí. Usa una captura de pantalla.', true);
+                return;
+            }
+        }
+    }
+    if (listo.size > MAX_BYTES) {
+        campo.value = '';
+        mostrarAviso('El archivo pesa más de 4 MB. Elige uno más liviano.', true);
+        return;
+    }
+    if (listo !== archivo && campo.files[0] === archivo) {
+        const caja = new DataTransfer();
+        caja.items.add(listo);
+        campo.files = caja.files;
+    }
+}
+
+document.addEventListener('change', (e) => {
+    const campo = e.target;
+    if (!(campo instanceof HTMLInputElement) || !campo.matches('input[type="file"][data-foto]')) return;
+    const tarea = prepararArchivo(campo).finally(() => {
+        if (procesando.get(campo) === tarea) procesando.delete(campo);
+    });
+    procesando.set(campo, tarea);
+});
+// Si envían mientras la foto se está ajustando, se espera a que termine
+document.addEventListener('submit', (e) => {
+    const campo = e.target.querySelector?.('input[type="file"][data-foto]');
+    const tarea = campo && procesando.get(campo);
+    if (!tarea) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    tarea.then(() => e.target.requestSubmit(e.submitter));
+}, true);

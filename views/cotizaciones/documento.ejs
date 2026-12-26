@@ -48,7 +48,7 @@ const tituloDoc = esPedido ? `Comprobante ${doc.codigo}` : `Cotización ${doc.co
                 <% if (logo) { %><img src="<%= logo %>" alt="Inversiones Rialto 7 C.A." class="size-16 object-contain"><% } %>
                 <div>
                     <h1 class="titular text-2xl text-rialto">Inversiones Rialto 7 C.A.</h1>
-                    <p class="text-xs font-bold uppercase tracking-wider text-tinta-suave">RIF J-30294462-1 · Valle de la Pascua, Edo. Guárico</p>
+                    <p class="text-xs font-bold uppercase tracking-wider text-tinta-suave">RIF <%= h.EMPRESA_RIF %> · Valle de la Pascua, Edo. Guárico</p>
                     <p class="text-xs text-tinta-suave">Av. Las Industrias, Edificio Campagna</p>
                 </div>
             </div>

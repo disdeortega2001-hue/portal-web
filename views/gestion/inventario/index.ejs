@@ -7,13 +7,13 @@ const qsInv = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_s
     titulo: 'Inventario',
     subtituloHtml: `Umbral de bajo stock: <span class="cifra">${db.umbralStockBajo()}</span> unidades.`,
     accionesHtml: `
-      <a href="/gestion/inventario/exportar${qsInv ? '?' + qsInv : ''}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
-      <a href="/gestion/inventario/pdf?${qsInv ? qsInv + '&' : ''}auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+      <a href="/gestion/inventario/exportar${qsInv ? '?' + qsInv : ''}" class="herramienta">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/inventario/pdf?${qsInv ? qsInv + '&' : ''}auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
 <% if (puedeAdmin) { %>
-<form method="POST" action="/gestion/inventario/movimientos" class="lobulo mb-6 grid gap-4 p-5 sm:grid-cols-5 items-end">
+<form method="POST" action="/gestion/inventario/movimientos" class="lobulo mb-6 grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5 items-end">
     <div class="sm:col-span-2">
         <label for="id_producto" class="etiqueta">Producto *</label>
         <select id="id_producto" name="id_producto" class="campo" required>
@@ -34,7 +34,7 @@ const qsInv = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_s
         <label for="cantidad" class="etiqueta">Cantidad *</label>
         <input type="number" id="cantidad" name="cantidad" min="0" max="999999" maxlength="6" value="1" class="campo cifra" data-solo-numeros required>
     </div>
-    <div class="sm:col-span-4">
+    <div class="sm:col-span-2 xl:col-span-4">
         <label for="motivo" class="etiqueta">Motivo *</label>
         <input type="text" id="motivo" name="motivo" class="campo" required minlength="3" placeholder="Ej. Recepción de factura #450">
     </div>
@@ -61,7 +61,7 @@ const qsInv = new URLSearchParams({ ...(q ? { q } : {}), ...(soloBajo ? { bajo_s
                         <% const res = db.reservadoDeProducto(p.id); const disp = db.disponibleDeProducto(p); const est = db.estadoStock(p.stock); %>
                         <tr>
                             <td class="codigo whitespace-nowrap"><%= p.codigo_fabrica %></td>
-                            <td><%= p.nombre %><div class="apoyo text-xs"><%= p.marca %></div></td>
+                            <td class="min-[1340px]:min-w-36"><%= p.nombre %><div class="apoyo text-xs"><%= p.marca %></div></td>
                             <td class="text-right font-bold cifra"><%= p.stock %></td>
                             <td class="text-right cifra"><%= res %></td>
                             <td class="text-right font-bold cifra"><%= disp %></td>

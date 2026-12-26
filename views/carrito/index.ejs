@@ -2,16 +2,16 @@
 const pasos = ['Elegir', 'Revisar', 'Enviar'];
 const cabeceraHtml = `
   <h1 class="titular text-5xl sm:text-6xl">Mi cotización</h1>
-  <ol class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2" aria-label="Pasos de la cotización">
+  <ol class="mt-5 flex items-center gap-x-4 sm:gap-x-3" aria-label="Pasos de la cotización">
     ${pasos.map((paso, i) => `
       <li class="flex items-center gap-2 ${i === 0 ? 'text-white/70' : 'text-white'}" ${i === 1 ? 'aria-current="step"' : ''}>
         <span class="ruedo size-8 text-sm ${i === 1 ? '!border-sol !bg-sol' : ''}">${i === 0 ? h.iconSvg('check', 'size-4') : (i + 1)}</span>
-        <span class="font-rotulo text-lg font-bold uppercase tracking-wide">${paso}</span>
-        ${i < pasos.length - 1 ? '<span class="h-0.5 w-6 bg-white/40 sm:w-10" aria-hidden="true"></span>' : ''}
+        <span class="font-rotulo text-sm font-bold uppercase tracking-wide sm:text-lg">${paso}</span>
+        ${i < pasos.length - 1 ? '<span class="hidden h-0.5 w-10 bg-white/40 sm:block" aria-hidden="true"></span>' : ''}
       </li>
     `).join('')}
   </ol>
-  <p class="mt-4 text-white/80">Cómprala ahora con tu cuenta, o envíala como cotización sin registrarte: un vendedor confirma la existencia y te escribe.</p>
+  <p class="mt-4 text-white/80">Compra ahora, o pide una cotización y un vendedor te escribe. No necesitas crear cuenta.</p>
 `;
 const rec = typeof recordado !== 'undefined' && recordado ? recordado : null;
 const oldVals = typeof old !== 'undefined' && old ? old : {};
@@ -36,7 +36,7 @@ const esPersonal = db.esPersonal(usuario);
                         <div class="min-w-0">
                             <span class="font-rotulo text-xl font-extrabold uppercase text-tierra cifra"><%= producto.codigo_fabrica %></span>
                             <div class="mt-0.5 text-[1.0625rem] font-semibold"><a href="/productos/<%= producto.id %>" class="hover:text-tierra"><%= producto.nombre %></a></div>
-                            <div class="apoyo text-sm cifra"><%= h.formatUsd(linea.precio_unitario) %> c/u · hay <%= disp %></div>
+                            <div class="apoyo text-sm cifra"><%= h.formatUsd(linea.precio_unitario) %> c/u · <%= disp %> <%= disp === 1 ? 'disponible' : 'disponibles' %></div>
                         </div>
                         <div class="font-rotulo text-2xl font-extrabold whitespace-nowrap cifra"><%= h.formatUsd(linea.subtotal) %></div>
                     </div>
@@ -53,7 +53,6 @@ const esPersonal = db.esPersonal(usuario);
                                 <%- h.iconSvg('mas') %>
                             </button>
                         </form>
-                        <span class="apoyo hidden text-sm sm:inline cifra">de <%= disp %> disponibles</span>
                         <% if (linea.cantidad > 1) { %>
                             <form method="POST" action="/carrito/<%= producto.id %>?_method=DELETE" class="ml-auto sm:ml-0">
                                 <button class="enlace-peligro text-sm" data-cargando="Quitando…">Quitar</button>
@@ -91,7 +90,7 @@ const esPersonal = db.esPersonal(usuario);
         <p class="apoyo text-sm">Montos calculados por el sistema. Los precios quedan fijos cuando envías la cotización.</p>
 
         <% if (rec) { %>
-            <form id="olvidar-datos" method="POST" action="/mis-datos?_method=DELETE" data-confirmar="¿Borrar tus datos de este teléfono?"></form>
+            <form id="olvidar-datos" method="POST" action="/mis-datos?_method=DELETE" data-confirmar="¿Borrar tus datos de este dispositivo?"></form>
         <% } %>
 
         <form method="POST" action="/cotizaciones" class="needs-validation space-y-5" novalidate>
@@ -105,7 +104,7 @@ const esPersonal = db.esPersonal(usuario);
                     <h2 class="seccion-titulo">Tus datos</h2>
                     <% if (rec) { %>
                         <p class="apoyo mt-1 text-sm">
-                            Usamos los datos que guardaste en este teléfono; revísalos antes de enviar.
+                            Usamos los datos que guardaste en este dispositivo; revísalos antes de enviar.
                             <button type="submit" form="olvidar-datos" class="enlace">¿No eres <%= rec.nombre || 'tú' %>? Borrar mis datos</button>
                         </p>
                     <% } else { %>
@@ -115,8 +114,8 @@ const esPersonal = db.esPersonal(usuario);
                 <%- include('../partials/campos-cliente', { recordado: rec, angosto: true }) %>
                 <label class="flex cursor-pointer gap-3">
                     <input type="checkbox" name="recordar" value="1" id="recordar" class="mt-0.5" <%= (oldVals.recordar || rec) ? 'checked' : '' %>>
-                    <span><span class="font-semibold">Recordar mis datos en este teléfono</span>
-                        <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el teléfono es prestado.</span></span>
+                    <span><span class="font-semibold">Recordar mis datos en este dispositivo</span>
+                        <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el dispositivo es prestado.</span></span>
                 </label>
             <% } %>
             <div>

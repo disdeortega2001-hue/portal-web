@@ -1,4 +1,5 @@
 import { db } from '../store/db.ts';
+import { compararPorcentaje, compararPuntos, corteMesAnterior } from './comparacion.ts';
 import { formatDateInput, formatFecha, formatFechaHora, METODOS_PAGO } from './helpers.ts';
 
 export function metricasTablero() {
@@ -9,8 +10,8 @@ export function metricasTablero() {
 
   const confirmados = db.pedidos.filter((p) => !p.deletedAt && p.estado === 'confirmado' && p.fecha_confirmacion);
 
-  const ventasDesde = (desde: Date) => {
-    const lista = confirmados.filter((p) => p.fecha_confirmacion! >= desde);
+  const ventasDesde = (desde: Date, antesDe?: Date) => {
+    const lista = confirmados.filter((p) => p.fecha_confirmacion! >= desde && (!antesDe || p.fecha_confirmacion! < antesDe));
     const total = lista.reduce((s, p) => s + p.total, 0);
     return { pedidos: lista.length, total: Math.round(total * 100) / 100 };
   };
@@ -19,9 +20,13 @@ export function metricasTablero() {
   const hace24h = new Date(ahora.getTime() - 86400000);
   const cotAtrasadas = cotPendientes.filter((c) => c.fecha < hace24h).length;
 
-  const cotsMes = db.cotizaciones.filter((c) => c.fecha >= mesInicio);
-  const cotsMesConv = cotsMes.filter((c) => c.estado === 'convertida').length;
-  const conversionMes = cotsMes.length === 0 ? 0 : Math.round((cotsMesConv * 1000) / cotsMes.length) / 10;
+  const conversion = (cots: typeof db.cotizaciones) =>
+    cots.length === 0 ? null : Math.round((cots.filter((c) => c.estado === 'convertida').length * 1000) / cots.length) / 10;
+  const conversionMes = conversion(db.cotizaciones.filter((c) => c.fecha >= mesInicio));
+
+  const previo = corteMesAnterior(ahora);
+  const conversionPrevia = conversion(db.cotizaciones.filter((c) => c.fecha >= previo.inicio && c.fecha < previo.fin));
+  const ventasMes = ventasDesde(mesInicio);
 
   const activos = db.productosActivos();
   const bajo = activos.filter((p) => p.stock >= 1 && p.stock <= umbral).length;
@@ -153,11 +158,15 @@ export function metricasTablero() {
 
   return {
     ventas_hoy: ventasDesde(hoyInicio),
-    ventas_mes: ventasDesde(mesInicio),
+    ventas_mes: ventasMes,
+    comparacion: {
+      ventas: compararPorcentaje(ventasMes.total, ventasDesde(previo.inicio, previo.fin).total, previo.periodo),
+      conversion: compararPuntos(conversionMes, conversionPrevia, previo.periodo),
+    },
     cotizaciones: {
       pendientes: cotPendientes.length,
       atrasadas: cotAtrasadas,
-      conversion_mes: conversionMes,
+      conversion_mes: conversionMes ?? 0,
     },
     stock: {
       umbral,

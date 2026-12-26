@@ -4,15 +4,16 @@ import { db } from '../store/db.ts';
 import { guardarAhora } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
-import { flashRedirect, parseClienteForm, requireAuth, requireRole, resolvePublicOrigin, uploadArchivo } from '../middleware/context.ts';
-import { handlePedidoDevolucion, handlePedidoPago } from './public.ts';
+import { flashRedirect, iniciarSesion, leerArchivo, parseClienteForm, parseTelefonoOpcional, requireAuth, requireRole, resolvePublicOrigin } from '../middleware/context.ts';
+import { esClavePublica, LimitadorIntentos } from '../services/acceso.ts';
+import { exigirAccesoPedido, handlePedidoDevolucion, handlePedidoPago } from './public.ts';
 import type { Usuario } from '../types.ts';
 
 export const authRouter = Router();
 
-const MAX_INTENTOS_CODIGO = 5;
-const VENTANA_BLOQUEO_MS = 15 * 60 * 1000;
-const intentosRecuperacion = new Map<string, { count: number; blockedUntil: number }>();
+const MENSAJE_BLOQUEO = 'Demasiados intentos fallidos. Espera 15 minutos antes de intentar de nuevo.';
+const intentosIngreso = new LimitadorIntentos('ingreso', () => db.intentos);
+const intentosRecuperacion = new LimitadorIntentos('codigo', () => db.intentos);
 
 function normalizarIdentificacion(input: string): string {
   const s = input.trim().toUpperCase().replace(/\s+/g, '');
@@ -66,7 +67,15 @@ authRouter.post('/ingresar', async (req, res) => {
   const pass = String(req.body.contrasena || '');
   const usuario = buscarUsuarioPorIdentificador(entrada);
 
+  const cuenta = usuario ? `#${usuario.id}` : entrada.toLowerCase().slice(0, 100);
+  const ip = req.ip || 'local';
+  if (intentosIngreso.bloqueado(cuenta, ip)) {
+    flashRedirect(req, res, '/ingresar', { old: { usuario: entrada }, errors: { usuario: MENSAJE_BLOQUEO } });
+    return;
+  }
+
   if (!usuario || !bcrypt.compareSync(pass, usuario.contrasenaHash)) {
+    intentosIngreso.fallo(cuenta, ip);
     db.registrarCambio(
       usuario ?? `Visitante (${entrada || 'sin usuario'})`,
       'Intento fallido',
@@ -76,6 +85,15 @@ authRouter.post('/ingresar', async (req, res) => {
     flashRedirect(req, res, '/ingresar', {
       old: { usuario: entrada },
       errors: { usuario: 'Credenciales incorrectas. Verifica tu usuario y contraseña.' },
+    });
+    return;
+  }
+
+  if (esClavePublica(pass)) {
+    db.registrarCambio(usuario, 'Intento bloqueado', 'Acceso', `Clave de demostración: ${usuario.correo}`);
+    flashRedirect(req, res, '/ingresar', {
+      old: { usuario: entrada },
+      errors: { usuario: 'Esa clave de demostración está desactivada. Pide a Dirección que te asigne una nueva.' },
     });
     return;
   }
@@ -90,8 +108,8 @@ authRouter.post('/ingresar', async (req, res) => {
   }
 
   const intended = req.session.intended;
-  delete req.session.intended;
-  req.session.userId = usuario.id;
+  intentosIngreso.exito(cuenta, ip);
+  await iniciarSesion(req, usuario.id);
   db.registrarCambio(usuario, 'Inicio de sesión', 'Acceso', `${usuario.correo} (${db.nombreRol(usuario.rol)})`);
   await guardarAhora();
 
@@ -130,7 +148,7 @@ authRouter.get('/registro', (req, res) => {
   res.render('auth/registro');
 });
 
-authRouter.post('/registro', (req, res) => {
+authRouter.post('/registro', async (req, res) => {
   const parsed = parseClienteForm(req.body, true);
   const pass = String(req.body.contrasena || '');
   const passConf = String(req.body.contrasena_confirmacion || '');
@@ -192,7 +210,7 @@ authRouter.post('/registro', (req, res) => {
     });
   }
 
-  req.session.userId = nuevoUsuario.id;
+  await iniciarSesion(req, nuevoUsuario.id);
   db.registrarCambio(nuevoUsuario, 'Registro', 'Cuenta', `${d.identificacion} · ${d.nombre}${existente ? ' (solicitud de vínculo)' : ''}`);
   flashRedirect(req, res, '/mi-cuenta/pedidos', {
     exito: '¡Cuenta creada! Bienvenido al portal de Rialto 7.',
@@ -219,15 +237,14 @@ authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
   const nueva = String(req.body.nueva_contrasena || '');
   const confirmacion = String(req.body.nueva_contrasena_confirmacion || '');
 
-  const ipKey = req.ip || req.socket.remoteAddress || 'local';
-  const intento = intentosRecuperacion.get(ipKey);
-  if (intento && intento.blockedUntil > Date.now()) {
+  const usr = buscarUsuarioPorIdentificador(entrada);
+  const cuenta = usr ? `#${usr.id}` : entrada.toLowerCase().slice(0, 100);
+  const ip = req.ip || 'local';
+  if (intentosRecuperacion.bloqueado(cuenta, ip)) {
     flashRedirect(req, res, '/recuperar-contrasena', {
-      error: 'Demasiados intentos fallidos. Espera 15 minutos antes de intentar de nuevo.',
+      error: MENSAJE_BLOQUEO,
       old: { usuario: entrada, modo: 'codigo' },
-      errors: {
-        codigo: 'Demasiados intentos fallidos. Espera 15 minutos antes de intentar de nuevo.',
-      },
+      errors: { codigo: MENSAJE_BLOQUEO },
     });
     return;
   }
@@ -246,7 +263,6 @@ authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
     return;
   }
 
-  const usr = buscarUsuarioPorIdentificador(entrada);
   const hashes = usr?.codigosRespaldoHashes || [];
   const idx =
     usr && usr.estado === 'activo'
@@ -254,13 +270,7 @@ authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
       : -1;
 
   if (!usr || usr.estado !== 'activo' || idx === -1) {
-    const prev = intentosRecuperacion.get(ipKey);
-    const bloqueoExpirado = Boolean(prev && prev.blockedUntil > 0 && prev.blockedUntil <= Date.now());
-    const nextCount = (bloqueoExpirado ? 0 : prev?.count || 0) + 1;
-    intentosRecuperacion.set(ipKey, {
-      count: nextCount,
-      blockedUntil: nextCount >= MAX_INTENTOS_CODIGO ? Date.now() + VENTANA_BLOQUEO_MS : 0,
-    });
+    intentosRecuperacion.fallo(cuenta, ip);
     db.registrarCambio(
       usr ?? `Visitante (${entrada || 'sin usuario'})`,
       'Código inválido',
@@ -274,7 +284,7 @@ authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
     return;
   }
 
-  intentosRecuperacion.delete(ipKey);
+  intentosRecuperacion.exito(cuenta, ip);
   hashes.splice(idx, 1);
   usr.codigosRespaldoHashes = hashes;
   usr.contrasenaHash = bcrypt.hashSync(nueva, 8);
@@ -292,6 +302,57 @@ authRouter.post('/recuperar-contrasena/codigo', async (req, res) => {
         ? `¡Acceso recuperado! Tu contraseña se actualizó con tu código de respaldo (te quedan ${hashes.length}).`
         : '¡Acceso recuperado! Tu contraseña se actualizó y tu código de respaldo fue consumido. Genera uno nuevo en «Cambiar contraseña».',
   });
+});
+
+// Cada persona cambia aquí solo sus datos de contacto; el resto de la ficha lo maneja Dirección
+authRouter.get('/mi-perfil', requireAuth, (req, res) => {
+  res.render('auth/mi-perfil', { ficha: req.usuario!, clienteFicha: req.cliente });
+});
+
+authRouter.put('/mi-perfil', requireAuth, (req, res) => {
+  const usr = req.usuario!;
+  const esCliente = usr.rol === 'cliente';
+  const correo = String(req.body.correo || '').trim().toLowerCase();
+  const telefono = parseTelefonoOpcional(req.body.telefono);
+  const direccion = String(req.body.direccion || '').trim().slice(0, 255);
+  const actual = String(req.body.contrasena_actual || '');
+  const cambiaCorreo = correo !== usr.correo.toLowerCase();
+
+  const errors: Record<string, string> = {};
+  if (telefono.error) errors.telefono = telefono.error;
+  else if (esCliente && !telefono.valor) errors.telefono = 'Escribe tu teléfono para poder avisarte de tus pedidos.';
+  if (esCliente && direccion.length < 5) errors.direccion = 'Escribe la dirección completa.';
+  if (cambiaCorreo) {
+    const cuenta = `#${usr.id}`;
+    const ip = req.ip || 'local';
+    if (!h.esCorreoValido(correo)) errors.correo = 'Usa un correo de Gmail o Hotmail.';
+    else if (intentosIngreso.bloqueado(cuenta, ip)) errors.contrasena_actual = MENSAJE_BLOQUEO;
+    else if (!actual || !bcrypt.compareSync(actual, usr.contrasenaHash)) {
+      if (actual) intentosIngreso.fallo(cuenta, ip);
+      errors.contrasena_actual = 'Para cambiar el correo, escribe tu contraseña actual.';
+    } else if (db.usuarios.some((u) => u.id !== usr.id && u.correo.toLowerCase() === correo)) {
+      errors.correo = 'Otra cuenta ya usa ese correo.';
+    }
+  }
+  if (Object.keys(errors).length > 0) {
+    flashRedirect(req, res, '/mi-perfil', {
+      old: { correo, telefono: String(req.body.telefono || ''), direccion },
+      errors,
+    });
+    return;
+  }
+
+  usr.correo = cambiaCorreo ? correo : usr.correo;
+  usr.telefono = telefono.valor || null;
+  usr.direccion = direccion || null;
+  if (req.cliente) {
+    req.cliente.telefono = telefono.valor;
+    req.cliente.direccion = direccion;
+    if (cambiaCorreo) req.cliente.correo = correo;
+    req.cliente.updatedAt = new Date();
+  }
+  db.registrarCambio(usr, 'Perfil propio', 'Usuario', `${usr.nombre} actualizó sus datos de contacto`);
+  flashRedirect(req, res, '/mi-perfil', { exito: 'Tus datos quedaron guardados.' });
 });
 
 authRouter.get('/cambiar-contrasena', requireAuth, (req, res) => {
@@ -568,6 +629,6 @@ authRouter.get('/mi-cuenta/pedidos/:id/comprobante', requireRole('cliente'), (re
   });
 });
 
-authRouter.post('/mi-cuenta/pedidos/:id/pago', requireRole('cliente'), uploadArchivo.single('comprobante'), handlePedidoPago);
+authRouter.post('/mi-cuenta/pedidos/:id/pago', requireRole('cliente'), exigirAccesoPedido, leerArchivo('comprobante'), handlePedidoPago);
 
 authRouter.post('/mi-cuenta/pedidos/:id/devolucion', requireRole('cliente'), handlePedidoDevolucion);

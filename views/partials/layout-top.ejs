@@ -4,6 +4,8 @@ const u = typeof usuario !== 'undefined' ? usuario : null;
 const personal = db.esPersonal(u);
 const puedeAdmin = db.puedeAdministrar(u);
 const esDir = db.esDirectivo(u);
+// Las páginas públicas conservan su diseño y sus colores aunque las abra el personal
+const enPanel = personal && /^\/(gestion|admin|mi-perfil|cambiar-contrasena)(\/|$)/.test(currentPath);
 const itemsCar = typeof itemsCarrito !== 'undefined' ? itemsCarrito : 0;
 const fullWidth = typeof anchoCompleto !== 'undefined' && anchoCompleto;
 const hasCabecera = typeof cabeceraHtml !== 'undefined' && Boolean(cabeceraHtml);
@@ -39,9 +41,9 @@ const menuAdmin = [
   ['/admin/productos', 'etiqueta', 'Productos', false],
   ['/admin/categorias', 'rejilla', 'Categorías', false],
   ['/admin/tasa', 'moneda', 'Tasa del día', false],
-  ['/admin/configuracion', 'ajustes', 'Configuración del portal', true],
+  ['/admin/configuracion', 'ajustes', 'Configuración', true],
   ['/admin/usuarios', 'usuarios', 'Usuarios', true],
-  ['/admin/registro-de-cambios', 'reporte', 'Registro de cambios', true],
+  ['/admin/registro-de-cambios', 'reporte', 'Bitácora', true],
   ['/admin/respaldos', 'escudo', 'Respaldos', true],
 ];
 
@@ -76,7 +78,7 @@ const enlacesPublicos = [
     <link rel="stylesheet" href="/build/app.css">
     <script type="module" src="/build/app.js"></script>
 </head>
-<body data-url-cotizacion="/carrito" class="flex min-h-dvh flex-col <%= personal ? 'lg:pl-64' : '' %>">
+<body data-url-cotizacion="/carrito" class="flex min-h-dvh flex-col <%= personal ? 'lg:pl-64' : '' %> <%= enPanel ? 'panel' : '' %>">
 <a href="#contenido" class="btn btn-sol sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70]">Saltar al contenido</a>
 
 <% if (personal) { %>
@@ -110,33 +112,36 @@ const enlacesPublicos = [
                         <% if (soloAdmin && !puedeAdmin) continue; %>
                         <% const activo = currentPath === ruta || currentPath.startsWith(ruta + '/'); %>
                         <li><a href="<%= ruta %>" <%- activo ? 'aria-current="page"' : '' %>
-                               class="flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
+                               class="flex min-h-11 items-center gap-3 whitespace-nowrap rounded-[6px] px-3.5 font-semibold lg:min-h-9.5 transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
                             <%- h.iconSvg(icono) %> <%= texto %>
                             <% if (pendientesMenu[ruta] > 0) { %><span class="ruedo ml-auto size-7 !border-2 text-sm"><%= pendientesMenu[ruta] %></span><% } %>
                         </a></li>
                     <% } %>
                 </ul>
                 <% if (puedeAdmin) { %>
-                    <p class="mb-1.5 mt-6 px-3.5 text-xs font-extrabold uppercase tracking-[0.14em] text-white/70">Administración</p>
+                    <p class="mb-1.5 mt-4 px-3.5 text-xs font-extrabold uppercase tracking-[0.14em] text-white/70">Administración</p>
                     <ul class="space-y-0.5">
                         <% for (const [ruta, icono, texto, soloDir] of menuAdmin) { %>
                             <% if (soloDir && !esDir) continue; %>
                             <% const activo = currentPath === ruta || currentPath.startsWith(ruta + '/'); %>
                             <li><a href="<%= ruta %>" <%- activo ? 'aria-current="page"' : '' %>
-                                   class="flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
+                                   class="flex min-h-11 items-center gap-3 whitespace-nowrap rounded-[6px] px-3.5 font-semibold lg:min-h-9.5 transition-colors <%= activo ? 'bg-white text-rialto' : 'text-white/90 hover:bg-white/10' %>">
                                 <%- h.iconSvg(icono) %> <%= texto %></a></li>
                         <% } %>
                     </ul>
                 <% } %>
-                <a href="/" class="mt-6 flex min-h-11 items-center gap-3 rounded-[2px] px-3.5 font-semibold text-white/90 hover:bg-white/10"><%- h.iconSvg('rejilla') %> Ver portal público</a>
+                <a href="/" class="mt-4 flex min-h-11 items-center gap-3 whitespace-nowrap rounded-[6px] px-3.5 font-semibold lg:min-h-9.5 text-white/90 hover:bg-white/10"><%- h.iconSvg('rejilla') %> Ver portal público</a>
             </div>
-            <div class="relative border-t border-white/15 py-4 pl-4 pr-7">
-                <div class="mb-2 px-1 text-sm text-white/80"><span class="block truncate"><%= u.nombre %></span><span class="text-xs font-extrabold uppercase tracking-[0.08em] text-white/70"><%= db.nombreRol(u.rol) %></span></div>
-                <div class="space-y-1.5">
-                    <a href="/cambiar-contrasena" class="btn btn-linea-clara btn-mini w-full justify-start !px-3"><%- h.iconSvg('escudo', 'size-4 shrink-0') %> Cambiar contraseña</a>
+            <div class="relative border-t border-white/15 py-3 pl-4 pr-6">
+                <div class="flex items-center gap-2 px-1">
+                    <div class="min-w-0 flex-1 leading-snug"><span class="block truncate text-sm font-semibold"><%= u.nombre %></span><span class="block text-xs text-white/70"><%= db.nombreRol(u.rol) %></span></div>
                     <form method="POST" action="/salir" data-sin-bloqueo>
-                        <button class="btn btn-linea-clara btn-mini w-full" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
+                        <button class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-sm font-semibold text-white/90 hover:bg-white/10 lg:min-h-9" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
                     </form>
+                </div>
+                <div class="mt-1 flex gap-5 px-1 text-sm text-white/80">
+                    <a href="/mi-perfil" class="inline-flex min-h-11 items-center underline-offset-4 hover:text-white hover:underline lg:min-h-8">Mi perfil</a>
+                    <a href="/cambiar-contrasena" class="inline-flex min-h-11 items-center underline-offset-4 hover:text-white hover:underline lg:min-h-8">Contraseña</a>
                 </div>
             </div>
         </nav>
@@ -178,6 +183,7 @@ const enlacesPublicos = [
                             <% } else { %>
                                 <a href="/gestion/tablero" class="block px-3 py-2.5 font-semibold hover:bg-agua">Panel de gestión</a>
                             <% } %>
+                            <a href="/mi-perfil" class="block px-3 py-2.5 font-semibold hover:bg-agua">Mi perfil</a>
                             <a href="/cambiar-contrasena" class="block px-3 py-2.5 font-semibold hover:bg-agua">Cambiar contraseña</a>
                             <form method="POST" action="/salir" data-sin-bloqueo>
                                 <button class="flex w-full items-center gap-2 px-3 py-2.5 text-left font-semibold hover:bg-agua" aria-label="Salir (<%= u.nombre %>)"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button>
@@ -210,6 +216,7 @@ const enlacesPublicos = [
                     <% } else { %>
                         <li><a href="/gestion/tablero" class="flex min-h-12 items-center border-b border-linea font-semibold text-tierra">Panel de gestión</a></li>
                     <% } %>
+                    <li><a href="/mi-perfil" class="flex min-h-12 items-center border-b border-linea font-semibold">Mi perfil</a></li>
                     <li><a href="/cambiar-contrasena" class="flex min-h-12 items-center border-b border-linea font-semibold">Cambiar contraseña</a></li>
                     <li><form method="POST" action="/salir" data-sin-bloqueo><button class="flex min-h-12 w-full items-center gap-2 font-semibold"><%- h.iconSvg('salir', 'size-4 shrink-0') %> Salir</button></form></li>
                 <% } else { %>

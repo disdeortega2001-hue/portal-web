@@ -104,6 +104,12 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                                 <% } %>
                             </dl>
                         <% } %>
+                        <% const montoPago = pedido.moneda_pago === 'USD' ? h.formatUsd(pedido.total) : h.formatBs(pedido.total_bs); %>
+                        <% const textoPago = [...Object.entries(datosPago), ['Monto', montoPago]].map(([et, val]) => `${et}: ${val}`).join(' | '); %>
+                        <button type="button" class="btn btn-linea-clara btn-mini mt-4" x-data="{ copiado: false }"
+                                @click="window.copiarTexto(<%- h.escapeHtml(JSON.stringify(textoPago)) %>).then((ok) => { if (ok) { copiado = true; setTimeout(() => copiado = false, 2000); } })">
+                            <span x-text="copiado ? '¡Datos copiados!' : 'Copiar datos'">Copiar datos</span>
+                        </button>
                         <p class="mt-4 text-sm text-white/75">Cuando pagues, repórtalo abajo con la referencia.</p>
                     <% } else { %>
                         <p class="mt-4 text-white/85">Pagas al retirar en la tienda: Av. Las Industrias, Edificio Campagna, Valle de la Pascua.</p>
@@ -156,8 +162,8 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                     </div>
                     <div>
                         <label for="comprobante" class="etiqueta">Comprobante (opcional)</label>
-                        <input type="file" id="comprobante" name="comprobante" accept="image/jpeg,image/png,image/webp,application/pdf" class="campo">
-                        <p class="ayuda">Captura o PDF, hasta 5 MB.</p>
+                        <input type="file" id="comprobante" name="comprobante" accept="image/jpeg,image/png,image/webp,application/pdf" class="campo" data-foto>
+                        <p class="ayuda">Foto, captura o PDF. Las fotos grandes se ajustan solas.</p>
                     </div>
                     <button class="btn btn-sol btn-grande sm:col-span-2 sm:justify-self-start" data-cargando="Enviando…"><%= pedido.a_credito ? 'Reportar abono' : 'Reportar pago' %> <span class="chip"><%- h.iconSvg('enviar', 'size-4') %></span></button>
                 </form>

@@ -3,8 +3,8 @@
     titulo: 'Reportes',
     subtituloHtml: 'Genera análisis completos de ventas o inventario y expórtalos a Excel o PDF.',
     accionesHtml: `
-      <a href="/gestion/reportes/exportar?${queryReportes}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
-      <a href="/gestion/reportes/pdf?${queryReportes}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+      <a href="/gestion/reportes/exportar?${queryReportes}" class="herramienta">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/reportes/pdf?${queryReportes}&auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
@@ -56,9 +56,9 @@
     <div class="no-imprimir grid gap-4 sm:grid-cols-2 xl:grid-cols-5 mb-6">
         <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">Pedidos confirmados</p><p class="titular text-2xl cifra"><%= datos.resumen.pedidos %></p></div>
         <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">Unidades vendidas</p><p class="titular text-2xl cifra"><%= datos.resumen.unidades %></p></div>
-        <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">IVA + IGTF</p><p class="titular text-lg cifra"><%= h.formatUsd(datos.resumen.facturado.iva) %> / <%= h.formatUsd(datos.resumen.facturado.igtf) %></p></div>
+        <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">IVA + IGTF</p><p class="titular text-lg cifra"><span class="whitespace-nowrap"><%= h.formatUsd(datos.resumen.facturado.iva) %> /</span> <span class="whitespace-nowrap"><%= h.formatUsd(datos.resumen.facturado.igtf) %></span></p></div>
         <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">Facturado USD</p><p class="titular text-2xl text-tierra-oscura cifra"><%= h.formatUsd(datos.resumen.facturado.total) %></p></div>
-        <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">Facturado Bs.</p><p class="titular text-2xl cifra"><%= h.formatBs(datos.resumen.facturado.total_bs) %></p></div>
+        <div class="lobulo min-w-0 p-4"><p class="text-xs font-bold text-tinta-suave">Facturado Bs.</p><p class="titular text-lg !normal-case cifra"><%= h.formatBs(datos.resumen.facturado.total_bs) %></p></div>
     </div>
 
     <div class="grid gap-6 xl:grid-cols-2 mb-6">

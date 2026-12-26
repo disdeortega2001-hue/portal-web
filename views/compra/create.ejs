@@ -35,8 +35,8 @@ for (const [k, o] of Object.entries(h.OPCIONES_CREDITO)) monedasPorMetodo[k] = o
                     <%- include('../partials/campos-cliente', { recordado, sinCorreo: true }) %>
                     <label class="flex cursor-pointer gap-3">
                         <input type="checkbox" name="recordar" value="1" class="mt-0.5" <%= (oldVals.recordar || recordado) ? 'checked' : '' %>>
-                        <span><span class="font-semibold">Recordar mis datos en este teléfono</span>
-                            <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el teléfono es prestado.</span></span>
+                        <span><span class="font-semibold">Recordar mis datos en este dispositivo</span>
+                            <span class="ayuda !mt-0.5 block">Para no escribirlos la próxima vez. No lo marques si el dispositivo es prestado.</span></span>
                     </label>
                 </div>
             <% } %>

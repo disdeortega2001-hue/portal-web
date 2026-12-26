@@ -16,8 +16,8 @@ const saldoBs = db.saldoBs(pedido);
       · <span class="cifra">${h.formatFechaHora(pedido.fecha)}</span>
     `,
     accionesHtml: `
-      <a href="/gestion/pedidos/${pedido.id}/excel" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel</a>
-      <a href="/gestion/pedidos/${pedido.id}/comprobante" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} Comprobante</a>
+      <a href="/gestion/pedidos/${pedido.id}/excel" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel</a>
+      <a href="/gestion/pedidos/${pedido.id}/comprobante" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Comprobante</a>
     `
 }) %>
 
@@ -27,6 +27,7 @@ const saldoBs = db.saldoBs(pedido);
             <h2 class="seccion-titulo">Cliente y entrega</h2>
             <p class="mt-2 font-bold"><a href="/gestion/clientes/<%= cliente.id %>" class="enlace"><%= cliente.nombre %></a> · <span class="cifra"><%= cliente.identificacion %></span></p>
             <p class="apoyo text-sm cifra"><%= cliente.telefono %> · <%= cliente.direccion %></p>
+            <%- include('../../partials/contacto-invitado', { doc: pedido }) %>
             <p class="mt-2 text-sm"><strong>Entrega:</strong> <%= pedido.entrega === 'envio' ? 'Envío a coordinar' : 'Retiro en tienda' %> · <strong>Origen:</strong> <%= pedido.origen %><%= pedido.a_credito ? ' · A crédito' : '' %></p>
             <% if (pedido.observaciones) { %><p class="mt-2 text-sm text-tinta-suave">Observaciones: <%= pedido.observaciones %></p><% } %>
         </div>
@@ -107,7 +108,7 @@ const saldoBs = db.saldoBs(pedido);
                               }
                             }
                           }"
-                          class="border-t border-linea pt-4 grid gap-3 sm:grid-cols-4 items-end">
+                          class="border-t border-linea pt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-4 items-end">
                         <div>
                             <label for="metodo" class="etiqueta">Registrar pago / abono</label>
                             <select id="metodo" name="metodo" x-model="metodoPago" @change="actualizarMonto()" class="campo">
@@ -127,17 +128,17 @@ const saldoBs = db.saldoBs(pedido);
                         <button class="btn btn-tierra">Registrar pago</button>
                         <% for (const [k, m] of Object.entries(metodosDispTienda)) { %>
                             <% if (m.en_linea && Object.keys(m.datos).length > 0) { %>
-                                <div x-show="metodoPago === '<%= k %>'" x-cloak class="sm:col-span-4 rounded-[8px] border border-linea bg-agua/60 px-3.5 py-2.5 text-xs">
+                                <div x-show="metodoPago === '<%= k %>'" x-cloak class="col-span-full rounded-[8px] border border-linea bg-agua/60 px-3.5 py-2.5 text-xs">
                                     <span class="font-extrabold uppercase text-tierra-oscura">Datos de la cuenta (<%= m.nombre %>):</span>
                                     <span class="ml-1.5 text-tinta cifra"><%= Object.entries(m.datos).map(([et, val]) => `${et}: ${val}`).join(' · ') %></span>
                                 </div>
                             <% } %>
                         <% } %>
                         <% if (!puedeAdmin) { %>
-                            <p x-show="metodoPago === 'efectivo' || metodoPago === 'punto_venta'" class="sm:col-span-4 apoyo text-xs">
+                            <p x-show="metodoPago === 'efectivo' || metodoPago === 'punto_venta'" class="col-span-full apoyo text-xs">
                                 Los pagos presenciales en efectivo (divisas) o punto de venta quedan <strong>verificados de inmediato</strong> en mostrador.
                             </p>
-                            <p x-show="metodoPago !== 'efectivo' && metodoPago !== 'punto_venta'" x-cloak class="sm:col-span-4 apoyo text-xs">
+                            <p x-show="metodoPago !== 'efectivo' && metodoPago !== 'punto_venta'" x-cloak class="col-span-full apoyo text-xs">
                                 Este método electrónico quedará en estado <strong>Por verificar</strong> hasta que Administración lo valide.
                             </p>
                         <% } %>
@@ -147,7 +148,7 @@ const saldoBs = db.saldoBs(pedido);
                 <% if (puedeAnularPedido) { %>
                     <form method="POST" action="/gestion/pedidos/<%= pedido.id %>/anular" class="border-t border-linea pt-4 flex flex-wrap gap-2" data-confirmar="¿Anular este pedido? Si ya estaba confirmado, el inventario será devuelto.">
                         <input type="text" name="motivo" class="campo max-w-sm" placeholder="Motivo de anulación" required minlength="4">
-                        <button class="btn btn-linea !border-coral-tinta !text-coral-tinta">Anular pedido</button>
+                        <button class="btn btn-linea btn-peligro">Anular pedido</button>
                     </form>
                 <% } else { %>
                     <div class="border-t border-linea pt-4">
@@ -174,7 +175,7 @@ const saldoBs = db.saldoBs(pedido);
                                     <% if (puedeAdmin) { %>
                                         <form method="POST" action="/gestion/pagos/<%= p.id %>/rechazar" class="flex gap-1">
                                             <input type="text" name="motivo" class="campo !py-1 !text-xs w-32" placeholder="Motivo" required>
-                                            <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Rechazar</button>
+                                            <button class="btn btn-linea btn-mini btn-peligro">Rechazar</button>
                                         </form>
                                     <% } %>
                                 <% } %>

@@ -21,9 +21,9 @@ const waAgotado = h.whatsappUrl(db.telefonoWhatsapp(), `Hola, ¿cuándo llega el
         <div class="mt-1"><%- include('./stock', { producto, personalRuta: false }) %></div>
     </div>
 
-    <div class="col-start-2 mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t border-linea pt-3 sm:col-start-1 sm:mx-4 sm:mb-4 sm:mt-auto sm:pt-4">
-        <div class="cifra">
-            <div class="text-2xl font-black leading-none text-tierra-oscura"><%= h.formatUsd(producto.precio) %></div>
+    <div class="col-start-2 mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t border-linea pt-3 sm:col-start-1 sm:mx-4 lg:flex-nowrap lg:gap-x-2 sm:mb-4 sm:mt-auto sm:pt-4">
+        <div class="min-w-0 cifra">
+            <div class="whitespace-nowrap text-2xl font-black leading-none text-tierra-oscura <%= producto.precio >= 1000 ? 'lg:text-xl' : '' %>"><%= h.formatUsd(producto.precio) %></div>
             <div class="mt-1 text-sm font-semibold text-tinta-suave"><%= h.formatBs(db.precioBolivares(producto.precio)) %></div>
         </div>
 
@@ -38,7 +38,7 @@ const waAgotado = h.whatsappUrl(db.telefonoWhatsapp(), `Hola, ¿cuándo llega el
         <% } else { %>
             <form method="POST" action="/carrito/<%= producto.id %>" data-agregar>
                 <input type="hidden" name="cantidad" value="1">
-                <button class="btn btn-sol btn-mini" data-cargando="Agregando…" aria-label="Agregar <%= producto.nombre %> a la cotización">
+                <button class="btn btn-sol btn-mini<%= producto.precio >= 1000 ? ' lg:!px-3' : '' %>" data-cargando="Agregando…" aria-label="Agregar <%= producto.nombre %> a la cotización">
                     <%- h.iconSvg('mas', 'size-4 shrink-0') %> Agregar
                 </button>
             </form>

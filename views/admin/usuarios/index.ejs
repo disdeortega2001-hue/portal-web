@@ -3,8 +3,8 @@
     titulo: 'Usuarios y personal',
     subtituloHtml: 'Cuentas del equipo de trabajo y clientes. Entra al perfil de cada empleado para ver sus datos completos, actividad y códigos de respaldo.',
     accionesHtml: `
-      <a href="/admin/usuarios/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
-      <a href="/admin/usuarios/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+      <a href="/admin/usuarios/exportar" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/admin/usuarios/pdf?auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} PDF</a>
     `
 }) %>
 
@@ -31,7 +31,7 @@
             <div><label class="etiqueta">Nombre completo *</label><input type="text" name="nombre" class="campo" required></div>
             <div>
                 <label class="etiqueta">Correo *</label>
-                <input type="email" name="correo" class="campo" data-correo-permitido placeholder="nombre@correo.com" required>
+                <input type="email" name="correo" class="campo" data-correo placeholder="nombre@correo.com" required>
             </div>
             <div>
                 <label class="etiqueta">Cédula</label>

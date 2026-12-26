@@ -1,0 +1,68 @@
+<%
+const esPersonal = db.esPersonal(ficha);
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const previo = typeof old !== 'undefined' && old && old.correo !== undefined ? old : null;
+const valor = previo || {
+  correo: ficha.correo,
+  telefono: clienteFicha?.telefono || ficha.telefono || '',
+  direccion: clienteFicha?.direccion || ficha.direccion || '',
+};
+const subtitulo = 'Mantén al día tus datos de contacto.';
+const cabeceraHtml = esPersonal ? '' : `
+  <h1 class="titular text-4xl sm:text-5xl">Mi perfil</h1>
+  <p class="mt-2 text-white/80">${subtitulo}</p>
+`;
+const fijos = [
+  ['Nombre', clienteFicha?.nombre || ficha.nombre],
+  ['Cédula o RIF', clienteFicha?.identificacion || ficha.cedula],
+  ...(esPersonal ? [['Rol', db.nombreRol(ficha.rol)], ['Cargo', ficha.cargo], ['Departamento', ficha.departamento]] : []),
+].filter(([, v]) => v);
+%>
+<%- include('../partials/layout-top', { titulo: 'Mi perfil', cabeceraHtml, ocultarErroresGlobales: true }) %>
+<% if (esPersonal) { %><%- include('../partials/encabezado', { titulo: 'Mi perfil', subtituloHtml: subtitulo, accionesHtml: '' }) %><% } %>
+
+<div class="grid items-start gap-6 lg:grid-cols-3 <%= esPersonal ? '' : 'mx-auto max-w-5xl' %>">
+    <form method="POST" action="/mi-perfil?_method=PUT" class="lobulo needs-validation min-w-0 space-y-5 p-6 sm:p-7 lg:col-span-2" novalidate
+          x-data="{ inicial: <%= JSON.stringify(ficha.correo.toLowerCase()) %>, correo: <%= JSON.stringify(valor.correo) %>, get cambia() { return this.correo.trim().toLowerCase() !== this.inicial } }">
+        <h2 class="seccion-titulo">Datos de contacto</h2>
+        <div class="grid gap-5 sm:grid-cols-2">
+            <div>
+                <label for="telefono" class="etiqueta">Teléfono <%= esPersonal ? '(opcional)' : '*' %></label>
+                <input type="tel" id="telefono" name="telefono" value="<%= valor.telefono %>" class="campo cifra <%= errs.telefono ? 'is-invalid' : '' %>" <%= esPersonal ? '' : 'required' %>
+                       pattern="0[0-9]{3}-[0-9]{7}" maxlength="12" data-telefono placeholder="0414-1234567" inputmode="numeric" autocomplete="tel">
+                <p class="error-campo"><%= errs.telefono || 'Son 11 dígitos, por ejemplo 0414-1234567.' %></p>
+            </div>
+            <div>
+                <label for="correo" class="etiqueta">Correo *</label>
+                <input type="email" id="correo" name="correo" value="<%= valor.correo %>" x-model="correo" class="campo <%= errs.correo ? 'is-invalid' : '' %>" required maxlength="150" autocomplete="email">
+                <p class="error-campo"><%= errs.correo || 'Usa un correo de Gmail o Hotmail.' %></p>
+                <p class="ayuda">Con este correo entras al portal.</p>
+            </div>
+        </div>
+        <div x-show="cambia" <%= errs.contrasena_actual ? '' : 'x-cloak' %>>
+            <label for="contrasena_actual" class="etiqueta">Contraseña actual *</label>
+            <input type="password" id="contrasena_actual" name="contrasena_actual" class="campo sm:max-w-sm <%= errs.contrasena_actual ? 'is-invalid' : '' %>" :required="cambia" autocomplete="current-password">
+            <p class="error-campo"><%= errs.contrasena_actual || 'Para cambiar el correo, escribe tu contraseña actual.' %></p>
+            <p class="ayuda">La pedimos solo porque vas a cambiar el correo.</p>
+        </div>
+        <div>
+            <label for="direccion" class="etiqueta">Dirección <%= esPersonal ? '(opcional)' : '*' %></label>
+            <input type="text" id="direccion" name="direccion" value="<%= valor.direccion %>" class="campo <%= errs.direccion ? 'is-invalid' : '' %>" <%= esPersonal ? '' : 'required minlength=5' %> maxlength="255" placeholder="Finca, sector, municipio" autocomplete="street-address">
+            <p class="error-campo"><%= errs.direccion || 'Escribe la dirección completa.' %></p>
+        </div>
+        <button class="btn btn-sol max-sm:w-full">Guardar mis datos</button>
+    </form>
+
+    <aside class="lobulo min-w-0 space-y-4 p-6 sm:p-7">
+        <h2 class="seccion-titulo">Tu cuenta</h2>
+        <dl class="space-y-3">
+            <% for (const [etiqueta, dato] of fijos) { %>
+                <div><dt class="text-sm text-tinta-suave"><%= etiqueta %></dt><dd class="font-bold break-words"><%= dato %></dd></div>
+            <% } %>
+        </dl>
+        <p class="border-t border-linea pt-4 text-sm text-tinta-suave"><% if (db.esDirectivo(ficha)) { %>Estos datos se corrigen en <a href="/admin/usuarios/<%= ficha.id %>" class="enlace">tu ficha completa</a>.<% } else if (esPersonal) { %>Para corregir estos datos, pide ayuda a Dirección.<% } else { %>Para corregir tu nombre o cédula, escríbenos: aparecen en tus comprobantes.<% } %></p>
+        <a href="/cambiar-contrasena" class="btn btn-linea w-full"><%- h.iconSvg('escudo', 'size-4 shrink-0') %> Cambiar contraseña</a>
+    </aside>
+</div>
+
+<%- include('../partials/layout-bottom') %>

@@ -18,7 +18,7 @@ const fiscalBloqueado = typeof bloquearFiscal !== 'undefined' && Boolean(bloquea
             <% if (fiscalBloqueado) { %>
                 <input type="hidden" name="tipo_identificacion" value="<%= tipoActual %>">
             <% } %>
-            <select id="tipo_identificacion" <%= fiscalBloqueado ? 'disabled' : 'name="tipo_identificacion"' %> class="campo !w-24 shrink-0 <%= fiscalBloqueado ? '!bg-agua cursor-not-allowed' : '' %>" required data-tipo-documento="#numero_identificacion">
+            <select id="tipo_identificacion" <%- fiscalBloqueado ? 'disabled' : 'name="tipo_identificacion"' %> class="campo !w-24 shrink-0 <%= fiscalBloqueado ? '!bg-agua cursor-not-allowed' : '' %>" required data-tipo-documento="#numero_identificacion">
                 <% for (const v of ['V', 'E', 'J', 'G', 'P']) { %>
                     <option value="<%= v %>" <%= tipoActual === v ? 'selected' : '' %>><%= v %></option>
                 <% } %>
@@ -50,9 +50,9 @@ const fiscalBloqueado = typeof bloquearFiscal !== 'undefined' && Boolean(bloquea
         <label for="correo" class="etiqueta">Correo <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? '*' : '(opcional)' %></label>
         <input type="email" id="correo" name="correo" value="<%= oldVals.correo || rec.correo || '' %>"
                class="campo <%= errs.correo ? 'is-invalid' : '' %>" maxlength="150" autocomplete="email"
-               data-correo-permitido placeholder="nombre@correo.com"
+               data-correo placeholder="nombre@correo.com"
                <%= (typeof correoObligatorio !== 'undefined' && correoObligatorio) ? 'required' : '' %>>
-        <p class="error-campo <%= errs.correo ? '!block' : '' %>"><%= errs.correo || 'Ingresa un correo electrónico válido.' %></p>
+        <p class="error-campo <%= errs.correo ? '!block' : '' %>"><%= errs.correo || 'Usa un correo de Gmail o Hotmail.' %></p>
     </div>
     <% } %>
     <div class="sm:col-span-2">

@@ -137,7 +137,7 @@ const mapaNotasClientes = Object.fromEntries(
             </template>
             <template x-for="(l, idx) in lineas" :key="l._id">
                 <div class="space-y-1.5 border-b border-linea pb-3">
-                    <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
+                    <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_6.5rem_auto] lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
                         <div class="min-w-0">
                             <label class="etiqueta">Repuesto</label>
                             <select :name="'items[' + idx + '][id_producto]'" x-model="l.id_producto" @change="ajustarLineaAlCambiarProducto(idx)" class="campo" required>
@@ -157,7 +157,7 @@ const mapaNotasClientes = Object.fromEntries(
                                    maxlength="6" class="campo cifra" :class="errorLinea(idx) ? 'is-invalid' : ''"
                                    data-solo-numeros required>
                         </div>
-                        <button type="button" class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta" @click="quitarLinea(idx)">Quitar</button>
+                        <button type="button" class="btn btn-linea btn-mini btn-peligro" @click="quitarLinea(idx)">Quitar</button>
                     </div>
                     <p x-show="errorLinea(idx)" x-cloak x-text="errorLinea(idx)" class="text-xs font-semibold text-coral-tinta"></p>
                 </div>

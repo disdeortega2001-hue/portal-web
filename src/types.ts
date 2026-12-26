@@ -70,6 +70,14 @@ export interface Cliente {
   updatedAt?: Date;
 }
 
+/** Lo que escribió un comprador sin cuenta cuando su cédula o RIF ya estaba registrado. */
+export interface ContactoDocumento {
+  nombre: string;
+  telefono: string;
+  correo: string | null;
+  direccion: string;
+}
+
 export interface DetalleCotizacion {
   id: number;
   id_cotizacion: number;
@@ -99,6 +107,7 @@ export interface Cotizacion {
   estado: 'pendiente' | 'convertida' | 'rechazada';
   observaciones: string | null;
   motivo_rechazo?: string | null;
+  contacto?: ContactoDocumento | null;
 }
 
 export interface DetallePedido {
@@ -145,6 +154,7 @@ export interface Pedido {
   motivo_anulacion: string | null;
   devolucion_motivo: string | null;
   devolucion_solicitada_en: Date | null;
+  contacto?: ContactoDocumento | null;
   deletedAt: Date | null;
 }
 

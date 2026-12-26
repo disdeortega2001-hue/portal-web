@@ -14,11 +14,11 @@ const maximoTop = Math.max(1, ...(m.mas_vendidos.map(p => p.unidades)));
     titulo: 'Tablero',
     subtituloHtml: `Actualizado: <span data-m="actualizado" class="cifra">${m.actualizado}</span>`,
     accionesHtml: `
-      <a href="/gestion/tablero/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tablas)</a>
-      <a href="/gestion/tablero/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
-      <a href="/gestion/pedidos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
-      ${puedeAdmin ? `<a href="/gestion/inventario" class="btn btn-linea">${h.iconSvg('caja', 'size-4')} Registrar entrada</a>
-      <a href="/admin/tasa" class="btn btn-linea">${h.iconSvg('moneda', 'size-4')} Tasa del día</a>` : ''}
+              <a href="/gestion/pedidos/nuevo" class="herramienta herramienta-principal">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
+        ${puedeAdmin ? `<a href="/gestion/inventario" class="herramienta">${h.iconSvg('caja', 'size-4')} Registrar entrada</a>
+        <a href="/admin/tasa" class="herramienta">${h.iconSvg('moneda', 'size-4')} Tasa del día</a>` : ''}
+        <a href="/gestion/tablero/exportar" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel (tablas)</a>
+        <a href="/gestion/tablero/pdf?auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
@@ -95,19 +95,21 @@ const maximoTop = Math.max(1, ...(m.mas_vendidos.map(p => p.unidades)));
     <section class="lobulo min-w-0 order-2 lg:order-1 lg:col-span-8" aria-labelledby="t-ventas">
         <dl class="grid divide-y divide-linea border-b border-linea sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div class="p-5 xl:px-6">
-                <dt class="text-sm font-bold text-tinta-suave">Ventas de hoy</dt>
-                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra" data-m="ventas_hoy.total" data-formato="usd"><%= h.formatUsd(m.ventas_hoy.total) %></dd>
-                <dd class="apoyo mt-1 text-sm"><span data-m="ventas_hoy.pedidos" class="cifra"><%= m.ventas_hoy.pedidos %></span> pedidos confirmados</dd>
+                <dt class="flex items-center gap-2.5 text-sm font-bold text-tinta-suave"><span class="icono-cifra"><%- h.iconSvg('moneda', 'size-4.5') %></span> Ventas de hoy</dt>
+                <dd class="titular mt-3 text-2xl text-tierra-oscura cifra" data-m="ventas_hoy.total" data-formato="usd"><%= h.formatUsd(m.ventas_hoy.total) %></dd>
+                <dd class="apoyo mt-1 text-sm">Pedidos confirmados: <span data-m="ventas_hoy.pedidos" class="cifra"><%= m.ventas_hoy.pedidos %></span></dd>
             </div>
             <div class="p-5 xl:px-6">
-                <dt class="text-sm font-bold text-tinta-suave">Ventas del mes</dt>
-                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra" data-m="ventas_mes.total" data-formato="usd"><%= h.formatUsd(m.ventas_mes.total) %></dd>
-                <dd class="apoyo mt-1 text-sm"><span data-m="ventas_mes.pedidos" class="cifra"><%= m.ventas_mes.pedidos %></span> pedidos confirmados</dd>
+                <dt class="flex items-center gap-2.5 text-sm font-bold text-tinta-suave"><span class="icono-cifra"><%- h.iconSvg('grafico', 'size-4.5') %></span> Ventas del mes</dt>
+                <dd class="titular mt-3 text-2xl text-tierra-oscura cifra" data-m="ventas_mes.total" data-formato="usd"><%= h.formatUsd(m.ventas_mes.total) %></dd>
+                <dd class="apoyo mt-1 text-sm">Pedidos confirmados: <span data-m="ventas_mes.pedidos" class="cifra"><%= m.ventas_mes.pedidos %></span></dd>
+                <dd class="comparacion"><strong data-m="comparacion.ventas.cambio" data-tono="<%= m.comparacion?.ventas.tono %>"><%= m.comparacion?.ventas.cambio %></strong> <span data-m="comparacion.ventas.nota"><%= m.comparacion?.ventas.nota %></span></dd>
             </div>
             <div class="p-5 xl:px-6">
-                <dt class="text-sm font-bold text-tinta-suave">Conversión del mes</dt>
-                <dd class="titular mt-2 text-2xl text-tierra-oscura cifra"><span data-m="cotizaciones.conversion_mes"><%= h.formatNumVe(m.cotizaciones.conversion_mes, 1) %></span> %</dd>
-                <dd class="apoyo mt-1 text-sm">de las cotizaciones terminó en pedido</dd>
+                <dt class="flex items-center gap-2.5 text-sm font-bold text-tinta-suave"><span class="icono-cifra"><%- h.iconSvg('cotizacion', 'size-4.5') %></span> Conversión del mes</dt>
+                <dd class="titular mt-3 text-2xl text-tierra-oscura cifra"><span data-m="cotizaciones.conversion_mes"><%= h.formatNumVe(m.cotizaciones.conversion_mes, 1) %></span> %</dd>
+                <dd class="apoyo mt-1 text-sm">Cotizaciones que terminaron en pedido</dd>
+                <dd class="comparacion"><strong data-m="comparacion.conversion.cambio" data-tono="<%= m.comparacion?.conversion.tono %>"><%= m.comparacion?.conversion.cambio %></strong> <span data-m="comparacion.conversion.nota"><%= m.comparacion?.conversion.nota %></span></dd>
             </div>
         </dl>
         <div class="p-5 xl:p-6">
@@ -165,7 +167,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function crearGrafico() {
         return new Chart(document.getElementById('grafico-ventas'), {
             type: 'bar',
-            data: { labels: [], datasets: [{ label: 'Ventas USD', data: [], backgroundColor: '#0d5192', hoverBackgroundColor: '#052b70', borderRadius: 3, borderSkipped: false, maxBarThickness: 22 }] },
+            data: { labels: [], datasets: [{ label: 'Ventas USD', data: [], backgroundColor: '#14694f', hoverBackgroundColor: '#0b4a3b', borderRadius: 3, borderSkipped: false, maxBarThickness: 22 }] },
             options: {
                 maintainAspectRatio: false, animation: false,
                 plugins: { legend: { display: false }, tooltip: { backgroundColor: '#0f1b2d', padding: 10, cornerRadius: 12, callbacks: { label: c => 'USD ' + usd.format(c.parsed.y) } } },
@@ -186,6 +188,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (v === undefined) return;
             el.textContent = el.dataset.formato === 'usd' ? 'USD ' + usd.format(v)
                 : (el.dataset.m === 'cotizaciones.conversion_mes' ? decimal1.format(v) : v);
+            if (el.dataset.tono) el.dataset.tono = valor(m, el.dataset.m.replace('.cambio', '.tono'));
             if (el.hasAttribute('data-contador')) el.classList.toggle('con-pendientes', Number(v) > 0);
         });
         if (graficoVentas) {
@@ -206,7 +209,7 @@ document.addEventListener('DOMContentLoaded', function () {
             : '<li class="apoyo py-2.5">Sin alertas: todo el inventario está sobre el umbral.</li>';
     }
 
-    let ultimas = <%- JSON.stringify(metricas) %>;
+    let ultimas = <%- JSON.stringify(metricas).replace(/</g, '\\u003c') %>;
     pintar(ultimas);
     if (graficoVentas && document.fonts) {
         document.fonts.load('13px "Raleway Variable"').then(function () {

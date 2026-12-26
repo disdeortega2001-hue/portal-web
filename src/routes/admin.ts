@@ -2,18 +2,29 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
+import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { db } from '../store/db.ts';
-import { guardarAhora, usaPostgres, type PersistedSnapshot } from '../store/persistencia.ts';
+import {
+  encolarArchivo,
+  guardarAhora,
+  leerArchivoBd,
+  listarArchivosBd,
+  usaPostgres,
+  type PersistedSnapshot,
+} from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import { agregarHojaTabla, crearLibroExcel, enviarExcel } from '../services/excel.ts';
 import {
   flashRedirect,
+  leerArchivo,
   parseTelefonoOpcional,
   requireRole,
-  uploadArchivo,
+  resolvePublicOrigin,
   uploadMemory,
 } from '../middleware/context.ts';
+import { errorDeArchivo, guardarArchivo, leerArchivoGuardado, restaurarArchivo } from '../services/archivos.ts';
+import { cambiarEnlace, conservarPrivacidad, hacerPrivado, portalPrivado } from '../services/privacidad.ts';
 import { sincronizarTasaBcv } from '../services/bcv.ts';
 import type { Producto, RolUsuario } from '../types.ts';
 
@@ -50,6 +61,10 @@ function esSnapshotValido(snap: unknown): snap is PersistedSnapshot {
 }
 
 function guardarArchivoRespaldo(nombre: string, json: string): void {
+  if (usaPostgres()) {
+    encolarArchivo(`respaldos/${path.basename(nombre)}`, Buffer.from(json, 'utf8'));
+    return;
+  }
   try {
     fs.mkdirSync(RESPALDOS_DIR, { recursive: true });
     const destino = path.resolve(RESPALDOS_DIR, path.basename(nombre));
@@ -61,7 +76,16 @@ function guardarArchivoRespaldo(nombre: string, json: string): void {
   }
 }
 
-function listarRespaldos(): RespaldoItem[] {
+async function listarRespaldos(): Promise<RespaldoItem[]> {
+  if (usaPostgres()) {
+    const filas = await listarArchivosBd('respaldos/');
+    return filas
+      .map((f) => {
+        const json = f.datos.toString('utf8');
+        return { nombre: path.basename(f.ruta), fecha: f.creado_en, resumen: resumenDeSnapshot(JSON.parse(json) as PersistedSnapshot), json };
+      })
+      .sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+  }
   const porNombre = new Map<string, RespaldoItem>();
   for (const r of respaldosEnMemoria) {
     porNombre.set(r.nombre, r);
@@ -96,9 +120,13 @@ function listarRespaldos(): RespaldoItem[] {
   return Array.from(porNombre.values()).sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 }
 
-function leerRespaldoPorNombre(nombreRaw: string): RespaldoItem | null {
+async function leerRespaldoPorNombre(nombreRaw: string): Promise<RespaldoItem | null> {
   const safe = path.basename(nombreRaw);
   if (!/^[a-zA-Z0-9._-]+\.json$/.test(safe)) return null;
+  if (usaPostgres()) {
+    const datos = await leerArchivoBd(`respaldos/${safe}`);
+    return datos && { nombre: safe, fecha: new Date(), resumen: '', json: datos.toString('utf8') };
+  }
   const enMem = respaldosEnMemoria.find((x) => x.nombre === safe);
   if (enMem) return enMem;
   try {
@@ -224,7 +252,7 @@ adminRouter.get('/productos/nuevo', adminGuard, (_req, res) => {
   });
 });
 
-adminRouter.post('/productos', adminGuard, uploadArchivo.single('imagen'), (req, res) => {
+adminRouter.post('/productos', adminGuard, leerArchivo('imagen'), (req, res) => {
   const codigo = String(req.body.codigo_fabrica || '').trim();
   const nombre = String(req.body.nombre || '').trim();
   const marca = String(req.body.marca || '').trim();
@@ -234,6 +262,11 @@ adminRouter.post('/productos', adminGuard, uploadArchivo.single('imagen'), (req,
 
   if (!codigo || !nombre || !marca || precio <= 0) {
     flashRedirect(req, res, '/admin/productos/nuevo', { error: 'Completa todos los campos obligatorios.' });
+    return;
+  }
+  const errorFoto = req.errorArchivo || (req.file && errorDeArchivo(req.file.buffer, 'foto'));
+  if (errorFoto) {
+    flashRedirect(req, res, '/admin/productos/nuevo', { error: errorFoto });
     return;
   }
 
@@ -248,7 +281,7 @@ adminRouter.post('/productos', adminGuard, uploadArchivo.single('imagen'), (req,
     costo: null,
     stock: 0,
     id_categoria: idCat || db.categorias[0]?.id || 1,
-    imagen: req.file ? `uploads/${req.file.filename}` : null,
+    imagen: req.file ? guardarArchivo(req.file.buffer, 'foto') : null,
     activo: Boolean(req.body.activo),
     exento_iva: Boolean(req.body.exento_iva),
     deletedAt: null,
@@ -273,10 +306,15 @@ adminRouter.get('/productos/:id/editar', adminGuard, (req, res) => {
   });
 });
 
-adminRouter.put('/productos/:id', adminGuard, uploadArchivo.single('imagen'), (req, res) => {
+adminRouter.put('/productos/:id', adminGuard, leerArchivo('imagen'), (req, res) => {
   const prod = db.productos.find((p) => p.id === Number(req.params.id));
   if (!prod) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Producto no encontrado.' });
+    return;
+  }
+  const errorFoto = req.errorArchivo || (req.file && errorDeArchivo(req.file.buffer, 'foto'));
+  if (errorFoto) {
+    flashRedirect(req, res, `/admin/productos/${prod.id}/editar`, { error: errorFoto });
     return;
   }
   prod.codigo_fabrica = String(req.body.codigo_fabrica || prod.codigo_fabrica).trim();
@@ -288,7 +326,7 @@ adminRouter.put('/productos/:id', adminGuard, uploadArchivo.single('imagen'), (r
   prod.descripcion = String(req.body.descripcion || '').trim() || null;
   prod.activo = Boolean(req.body.activo);
   prod.exento_iva = Boolean(req.body.exento_iva);
-  if (req.file) prod.imagen = `uploads/${req.file.filename}`;
+  if (req.file) prod.imagen = guardarArchivo(req.file.buffer, 'foto');
 
   db.registrarCambio(req.usuario!, 'Edición', 'Producto', prod.codigo_fabrica);
   flashRedirect(req, res, '/admin/productos', { exito: `Producto ${prod.codigo_fabrica} actualizado.` });
@@ -453,10 +491,27 @@ adminRouter.post('/configuracion/tasa-bcv', adminGuard, async (req, res) => {
 });
 
 // ---- Solo Directivo ----
-adminRouter.get('/configuracion', directivoGuard, (_req, res) => {
+adminRouter.get('/configuracion', directivoGuard, (req, res) => {
   res.render('admin/configuracion', {
+    privado: portalPrivado(),
+    enlaceCompartir: `${resolvePublicOrigin(req)}/enlace/${db.configValor('clave_enlace')}`,
     cfg: (k: string, def = '') => db.configValor(k, def),
   });
+});
+
+adminRouter.put('/configuracion/privacidad', directivoGuard, (req, res) => {
+  const privado = req.body.portal_privado === '1';
+  hacerPrivado(privado);
+  db.registrarCambio(req.usuario!, 'Configuración', 'Portal', privado ? 'Portal privado: solo con enlace' : 'Portal abierto a todos');
+  flashRedirect(req, res, '/admin/configuracion', {
+    exito: privado ? 'Ahora solo entra quien tenga el enlace.' : 'El portal quedó abierto: cualquiera puede verlo.',
+  });
+});
+
+adminRouter.post('/configuracion/enlace', directivoGuard, (req, res) => {
+  cambiarEnlace();
+  db.registrarCambio(req.usuario!, 'Configuración', 'Portal', 'Enlace para compartir cambiado');
+  flashRedirect(req, res, '/admin/configuracion', { exito: 'Enlace nuevo listo. El anterior ya no abre el portal.' });
 });
 
 adminRouter.put('/configuracion', directivoGuard, (req, res) => {
@@ -611,9 +666,9 @@ adminRouter.post('/usuarios', directivoGuard, async (req, res) => {
   const cargo = String(req.body.cargo || '').trim() || null;
   const departamento = String(req.body.departamento || '').trim() || null;
 
-  if (!nombre || !h.esCorreoPermitido(correo) || pass.length < 8) {
+  if (!nombre || !h.esCorreoValido(correo) || pass.length < 8) {
     flashRedirect(req, res, '/admin/usuarios', {
-      error: 'Completa nombre, correo electrónico válido y contraseña (mín. 8 caracteres).',
+      error: 'Completa nombre, correo de Gmail o Hotmail y contraseña (mín. 8 caracteres).',
     });
     return;
   }
@@ -750,11 +805,9 @@ adminRouter.put('/usuarios/:id/perfil', directivoGuard, async (req, res) => {
     });
     return;
   }
-  const esLegacyRialto =
-    usr.correo.toLowerCase().endsWith('@rialto7.test') && correo === usr.correo.toLowerCase();
-  if (!esLegacyRialto && !h.esCorreoPermitido(correo)) {
+  if (correo !== usr.correo.toLowerCase() && !h.esCorreoValido(correo)) {
     flashRedirect(req, res, `/admin/usuarios/${usr.id}`, {
-      error: 'Ingresa un correo electrónico válido.',
+      error: 'Usa un correo de Gmail o Hotmail.',
     });
     return;
   }
@@ -1005,9 +1058,9 @@ adminRouter.get('/registro-de-cambios/pdf', directivoGuard, (req, res) => {
   });
 });
 
-adminRouter.get('/respaldos', directivoGuard, (_req, res) => {
+adminRouter.get('/respaldos', directivoGuard, async (_req, res) => {
   res.render('admin/respaldos', {
-    respaldos: listarRespaldos(),
+    respaldos: await listarRespaldos(),
     modoPersistencia: usaPostgres() ? 'PostgreSQL en la nube (permanente)' : 'Archivo local (data/rialto7-db.json)',
     conteoActual: {
       productos: db.productos.filter((p) => !p.deletedAt).length,
@@ -1030,13 +1083,18 @@ adminRouter.post('/respaldos', directivoGuard, async (req, res) => {
     ...estado,
   };
   const json = JSON.stringify(snapshot, null, 2);
-  respaldosEnMemoria.unshift({
+  if (!usaPostgres()) respaldosEnMemoria.unshift({
     nombre,
     fecha,
     resumen: resumenDeSnapshot(estado),
     json,
   });
   guardarArchivoRespaldo(nombre, json);
+  if (!usaPostgres() && !fs.existsSync(path.join(RESPALDOS_DIR, nombre))) {
+    respaldosEnMemoria.shift();
+    flashRedirect(req, res, '/admin/respaldos', { error: 'No se pudo escribir el respaldo en el disco. Revisa que haya espacio libre.' });
+    return;
+  }
   db.registrarCambio(req.usuario!, 'Respaldo', 'Sistema', nombre);
   await guardarAhora();
   flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${nombre} generado y guardado.` });
@@ -1055,6 +1113,41 @@ adminRouter.get('/respaldos/actual.json', directivoGuard, async (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.send(JSON.stringify(snapshot, null, 2));
 });
+
+// Un .zip con los datos, las fotos subidas y los comprobantes: sirve para mudar el portal entero
+adminRouter.get('/respaldos/completo.zip', directivoGuard, async (req, res) => {
+  const fecha = new Date();
+  const zip = new JSZip();
+  const estado = db.exportarEstado();
+  const rutas = new Set(
+    [...db.productos.map((p) => p.imagen), ...db.pagos.map((p) => p.comprobante)].filter(
+      (r): r is string => Boolean(r) && /^(uploads|comprobantes)\//.test(String(r))
+    )
+  );
+  let incluidos = 0;
+  for (const ruta of rutas) {
+    const datos = await leerArchivoGuardado(ruta);
+    if (!datos) continue;
+    zip.file(`archivos/${ruta}`, datos, { compression: 'STORE' });
+    incluidos++;
+  }
+  zip.file('datos.json', JSON.stringify({ fecha: fecha.toISOString(), ...estado }, null, 2));
+  const contenido = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  const nombre = `respaldo-completo-rialto7-${h.formatDateInput(fecha)}.zip`;
+  db.registrarCambio(req.usuario!, 'Descarga respaldo', 'Sistema', `${nombre} (${incluidos} de ${rutas.size} fotos y comprobantes)`);
+  await guardarAhora();
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+  res.type('application/zip').send(contenido);
+});
+
+/** Restaurar reemplaza todo: antes se guarda cómo estaba el portal, por si hay que volver atrás. */
+function respaldarAntesDeRestaurar(): void {
+  const fecha = new Date();
+  guardarArchivoRespaldo(
+    `antes-de-restaurar-${fecha.toISOString().replace(/[:.]/g, '-')}.json`,
+    JSON.stringify({ fecha: fecha.toISOString(), ...db.exportarEstado() }, null, 2)
+  );
+}
 
 adminRouter.get('/respaldos/excel-completo', directivoGuard, async (req, res) => {
   const ahora = new Date();
@@ -1320,27 +1413,34 @@ adminRouter.get('/respaldos/excel-completo', directivoGuard, async (req, res) =>
   await enviarExcel(res, `copia-completa-rialto7-${h.formatDateInput(ahora)}.xlsx`, wb);
 });
 
-adminRouter.post('/respaldos/subir', directivoGuard, uploadMemory.single('archivo_respaldo'), async (req, res) => {
-  if (!req.file || !req.file.originalname.toLowerCase().endsWith('.json')) {
+adminRouter.post('/respaldos/subir', directivoGuard, leerArchivo('archivo_respaldo', 300), async (req, res) => {
+  if (!req.file || !/\.(json|zip)$/i.test(req.file.originalname)) {
     flashRedirect(req, res, '/admin/respaldos', {
-      error: 'Selecciona un archivo de respaldo válido con extensión .json.',
+      error: req.errorArchivo || 'Selecciona un archivo de respaldo válido (.zip o .json).',
     });
     return;
   }
   try {
-    const raw = req.file.buffer.toString('utf8');
+    const zip = /\.zip$/i.test(req.file.originalname) ? await JSZip.loadAsync(req.file.buffer) : null;
+    const raw = zip ? ((await zip.file('datos.json')?.async('string')) ?? '') : req.file.buffer.toString('utf8');
     const snap = JSON.parse(raw) as unknown;
     if (!esSnapshotValido(snap)) {
       flashRedirect(req, res, '/admin/respaldos', {
-        error: 'El archivo JSON no corresponde a una copia de seguridad válida de Rialto 7.',
+        error: 'El archivo no corresponde a una copia de seguridad válida de Rialto 7.',
       });
       return;
     }
     const nombre = `subido-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    db.importarEstado(snap);
+    respaldarAntesDeRestaurar();
+    let repuestos = 0;
+    for (const entrada of Object.values(zip?.files ?? {})) {
+      if (entrada.dir || !entrada.name.startsWith('archivos/')) continue;
+      if (restaurarArchivo(entrada.name.slice('archivos/'.length), await entrada.async('nodebuffer'))) repuestos++;
+    }
+    conservarPrivacidad(() => db.importarEstado(snap));
     db.registrarCambio(req.usuario!, 'Restauración desde archivo', 'Sistema', req.file.originalname);
     guardarArchivoRespaldo(nombre, raw);
-    respaldosEnMemoria.unshift({
+    if (!usaPostgres()) respaldosEnMemoria.unshift({
       nombre,
       fecha: new Date(),
       resumen: resumenDeSnapshot(snap),
@@ -1348,17 +1448,17 @@ adminRouter.post('/respaldos/subir', directivoGuard, uploadMemory.single('archiv
     });
     await guardarAhora();
     flashRedirect(req, res, '/admin/respaldos', {
-      exito: `Copia «${req.file.originalname}» restaurada y guardada correctamente.`,
+      exito: `Copia «${req.file.originalname}» restaurada y guardada correctamente.${zip ? ` Fotos y comprobantes recuperados: ${repuestos}.` : ''}`,
     });
   } catch {
     flashRedirect(req, res, '/admin/respaldos', {
-      error: 'No se pudo leer el archivo JSON. Verifica que no esté dañado.',
+      error: 'No se pudo leer el archivo. Verifica que no esté dañado.',
     });
   }
 });
 
-adminRouter.get('/respaldos/:nombre', directivoGuard, (req, res) => {
-  const r = leerRespaldoPorNombre(String(req.params.nombre || ''));
+adminRouter.get('/respaldos/:nombre', directivoGuard, async (req, res) => {
+  const r = await leerRespaldoPorNombre(String(req.params.nombre || ''));
   if (!r) {
     res.status(404).render('error', { codigo: 404, mensaje: 'Respaldo no encontrado.' });
     return;
@@ -1369,7 +1469,7 @@ adminRouter.get('/respaldos/:nombre', directivoGuard, (req, res) => {
 });
 
 adminRouter.post('/respaldos/:nombre/restaurar', directivoGuard, async (req, res) => {
-  const r = leerRespaldoPorNombre(String(req.params.nombre || ''));
+  const r = await leerRespaldoPorNombre(String(req.params.nombre || ''));
   if (!r) {
     flashRedirect(req, res, '/admin/respaldos', { error: 'Respaldo no encontrado.' });
     return;
@@ -1380,7 +1480,8 @@ adminRouter.post('/respaldos/:nombre/restaurar', directivoGuard, async (req, res
       flashRedirect(req, res, '/admin/respaldos', { error: 'El respaldo no tiene una estructura válida.' });
       return;
     }
-    db.importarEstado(snap);
+    respaldarAntesDeRestaurar();
+    conservarPrivacidad(() => db.importarEstado(snap));
     db.registrarCambio(req.usuario!, 'Restauración', 'Sistema', r.nombre);
     await guardarAhora();
     flashRedirect(req, res, '/admin/respaldos', { exito: `Respaldo ${r.nombre} restaurado y guardado correctamente.` });

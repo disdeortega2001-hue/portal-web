@@ -3,8 +3,8 @@
     titulo: 'Categorías',
     subtituloHtml: 'Agrupación de productos del catálogo.',
     accionesHtml: `
-      <a href="/admin/categorias/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
-      <a href="/admin/categorias/pdf?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
+      <a href="/admin/categorias/exportar" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/admin/categorias/pdf?auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} PDF</a>
     `
 }) %>
 
@@ -35,7 +35,7 @@
                             <td class="text-right cifra"><%= cnt %></td>
                             <td class="text-right">
                                 <form method="POST" action="/admin/categorias/<%= cat.id %>?_method=DELETE" data-confirmar="¿Eliminar la categoría <%= cat.nombre %>?">
-                                    <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Eliminar</button>
+                                    <button class="btn btn-linea btn-mini btn-peligro">Eliminar</button>
                                 </form>
                             </td>
                         </tr>

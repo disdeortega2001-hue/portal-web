@@ -3,10 +3,10 @@
     titulo: 'Productos',
     subtituloHtml: 'Administración del catálogo de repuestos y maquinaria.',
     accionesHtml: `
-      <a href="/gestion/inventario/exportar" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Exportar Excel</a>
-      <a href="/gestion/inventario/pdf" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
-      <a href="/admin/productos/cargar-excel" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Cargar Excel</a>
-      <a href="/admin/productos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo producto</a>
+      <a href="/admin/productos/nuevo" class="herramienta herramienta-principal">${h.iconSvg('mas', 'size-4')} Nuevo producto</a>
+      <a href="/gestion/inventario/exportar" class="herramienta">${h.iconSvg('excel', 'size-4')} Exportar Excel</a>
+      <a href="/gestion/inventario/pdf" class="herramienta">${h.iconSvg('pdf', 'size-4')} PDF</a>
+      <a href="/admin/productos/cargar-excel" class="herramienta">${h.iconSvg('excel', 'size-4')} Cargar Excel</a>
     `
 }) %>
 
@@ -18,18 +18,21 @@
 <div class="lobulo min-w-0">
     <div class="overflow-x-auto">
         <table class="tabla">
-            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Marca</th><th class="text-right">Precio</th><th class="text-right">Stock</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Producto</th><th>Código</th><th class="text-right">Precio</th><th class="text-right">Stock</th><th>Estado</th><th></th></tr></thead>
             <tbody>
                 <% for (const p of productos) { %>
                     <% const cat = db.categorias.find(c => c.id === p.id_categoria); %>
                     <tr>
-                        <td class="codigo whitespace-nowrap"><%= p.codigo_fabrica %></td>
-                        <td>
-                            <div class="font-bold"><%= p.nombre %></div>
-                            <% if (p.exento_iva) { %><span class="text-xs text-tierra font-semibold">Exento de IVA</span><% } %>
+                        <td class="col-amplia">
+                            <div class="flex items-center gap-3 max-sm:flex-row-reverse">
+                                <img src="<%= h.productoImagenUrl(p, cat?.nombre) %>" alt="" width="44" height="44" loading="lazy" class="size-11 shrink-0 rounded-[4px] border border-linea bg-white object-contain p-0.5">
+                                <div class="min-w-0">
+                                    <div class="font-bold"><%= p.nombre %></div>
+                                    <div class="apoyo text-xs"><%= p.marca %> · <%= cat?.nombre || 'Sin categoría' %><% if (p.exento_iva) { %> · <span class="font-semibold text-tierra">Exento de IVA</span><% } %></div>
+                                </div>
+                            </div>
                         </td>
-                        <td><%= cat?.nombre || '—' %></td>
-                        <td><%= p.marca %></td>
+                        <td class="codigo whitespace-nowrap"><%= p.codigo_fabrica %></td>
                         <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(p.precio) %></td>
                         <td class="text-right cifra"><%= p.stock %></td>
                         <td>
@@ -44,7 +47,7 @@
                                 <div class="flex justify-end gap-1.5">
                                     <a href="/admin/productos/<%= p.id %>/editar" class="btn btn-linea btn-mini">Editar</a>
                                     <form method="POST" action="/admin/productos/<%= p.id %>?_method=DELETE" data-confirmar="¿Archivar el producto <%= p.codigo_fabrica %>?">
-                                        <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Archivar</button>
+                                        <button class="btn btn-linea btn-mini btn-peligro">Archivar</button>
                                     </form>
                                 </div>
                             <% } %>

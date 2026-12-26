@@ -176,7 +176,7 @@ const cabeceraHtml = `
     <%- include('./partials/arcos', { className: 'pointer-events-none absolute inset-y-0 right-0 h-full w-[28rem]' }) %>
     <div class="relative">
         <h2 id="t-visitanos" class="titular text-3xl">Visítanos o consulta desde tu finca</h2>
-        <p class="mt-2 flex items-start gap-1.5 text-white/80"><%- h.iconSvg('ubicacion', 'mt-0.5 size-5 shrink-0') %> Av. Las Industrias, Edificio Campagna, Valle de la Pascua, Guárico · <span class="whitespace-nowrap">RIF J-50668510-8</span></p>
+        <p class="mt-2 flex items-start gap-1.5 text-white/80"><%- h.iconSvg('ubicacion', 'mt-0.5 size-5 shrink-0') %> <span>Av. Las Industrias, Edificio Campagna, Valle de la Pascua, Guárico. <span class="whitespace-nowrap">RIF J-50668510-8</span></span></p>
     </div>
     <div class="relative flex shrink-0 flex-wrap gap-2">
         <% const wa = h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, vi el portal de Rialto 7 y quiero hacer una consulta.'); if (wa) { %>

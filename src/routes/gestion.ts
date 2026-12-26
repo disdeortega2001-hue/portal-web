@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { Router } from 'express';
+import { leerArchivoGuardado, TIPOS } from '../services/archivos.ts';
 import { db } from '../store/db.ts';
 import * as h from '../services/helpers.ts';
 import {
@@ -1694,6 +1696,19 @@ gestionRouter.get('/pagos/pdf', adminGuard, (req, res) => {
       },
     ],
   });
+});
+
+gestionRouter.get('/pagos/:id/comprobante', adminGuard, async (req, res) => {
+  const pago = db.pagos.find((p) => p.id === Number(req.params.id));
+  const tipo = pago?.comprobante ? TIPOS[path.extname(pago.comprobante).toLowerCase()] : undefined;
+  const datos = tipo ? await leerArchivoGuardado(pago!.comprobante!) : null;
+  if (!tipo || !datos) {
+    res.status(404).render('error', { codigo: 404, mensaje: 'El comprobante no está disponible.' });
+    return;
+  }
+  res.setHeader('Content-Type', tipo);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(datos);
 });
 
 gestionRouter.post('/pagos/:id/verificar', (req, res) => {

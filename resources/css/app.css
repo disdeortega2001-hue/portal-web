@@ -164,6 +164,51 @@
     .btn-linea-clara { @apply bg-noche/40 text-white border-white hover:bg-white hover:text-tierra-oscura; border-width: 2px; backdrop-filter: blur(4px); }
     .btn-grande { @apply min-h-14 px-8 text-base; }
     .btn-mini { @apply min-h-10 px-4 text-[0.8125rem]; }
+
+    /* Botones compactos del panel: una sola fila, y en el teléfono dos columnas con la acción principal arriba */
+    .herramientas { @apply grid w-full grid-cols-2 gap-2 min-[30rem]:flex min-[30rem]:w-auto min-[30rem]:flex-wrap min-[30rem]:gap-1.5 xl:gap-2; }
+    .herramienta {
+        @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[6px] border border-linea bg-white px-2.5 text-sm font-semibold
+               cursor-pointer leading-none text-noche whitespace-nowrap no-underline select-none min-[30rem]:min-h-10 xl:px-3;
+        transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+    .herramienta svg { @apply shrink-0 text-tierra; }
+    .herramienta:hover { @apply border-tierra bg-agua; }
+    .herramienta-principal { @apply col-span-2 border-sol-oscura bg-sol font-bold; }
+    .herramienta-principal svg { @apply text-noche; }
+    .herramienta-peligro { @apply cursor-pointer border-coral-tinta/40 text-coral-tinta; }
+    .herramienta-peligro svg { @apply text-coral-tinta; }
+    .herramienta-peligro:hover { @apply border-coral-tinta bg-white; }
+    /* Cifras del Tablero: icono y comparación con el mes anterior */
+    .icono-cifra { @apply grid size-8 shrink-0 place-items-center rounded-[6px] bg-rialto-claro text-rialto; }
+    .comparacion { @apply mt-2 text-[0.8125rem] text-tinta-suave; }
+    .comparacion strong { @apply font-bold cifra whitespace-nowrap; }
+    .comparacion strong[data-tono="sube"] { color: #14613a; }
+    .comparacion strong[data-tono="baja"] { @apply text-coral-tinta; }
+    /* En el panel el color principal es el verde del logo; el azul queda para enlaces y códigos */
+    html:has(> .panel) { --color-tierra: #14694f; --color-tierra-oscura: var(--color-rialto); --color-tierra-clara: var(--color-rialto-claro); }
+    .panel .enlace, .panel .codigo { color: #0d5192; }
+    .panel .enlace:hover { color: #052b70; }
+    .panel .btn-tierra:hover { @apply bg-rialto-oscuro; }
+    .panel .campo:focus { box-shadow: 0 0 0 4px rgb(20 105 79 / 0.16); }
+    /* Dentro del panel (body.panel) todos los botones y campos siguen esa misma escala */
+    .panel .btn { @apply min-h-11 gap-2 border px-4 text-sm font-semibold normal-case tracking-normal shadow-none; }
+    .panel .btn:hover:not(:disabled) { transform: none; }
+    .panel .btn-linea { @apply border-linea hover:border-tierra hover:bg-agua hover:text-noche; }
+    .panel .btn-sol { @apply border-sol-oscura font-bold; }
+    .panel .btn-grande { @apply min-h-12 px-6 text-base; }
+    .panel .btn-mini { @apply min-h-10 px-3 text-[0.8125rem] sm:min-h-9; }
+    .panel .btn-peligro { @apply border-coral-tinta/40 text-coral-tinta hover:border-coral-tinta hover:bg-white hover:text-coral-tinta; }
+    .panel .campo { @apply min-h-11 border px-3.5 text-[0.9375rem] max-sm:text-base; }
+    .panel select.campo { @apply pr-9; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2314694f' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-position: right 0.75rem center; }
+    .panel .campo-mini { @apply min-h-10 px-2.5 text-[0.8125rem] max-sm:text-base sm:min-h-9; }
+    .panel .estado { @apply relative inline-block pl-5 pr-2 text-xs font-semibold normal-case tracking-normal; }
+    /* El punto va fuera del flujo para que la mayúscula inicial caiga en la palabra */
+    .panel .estado::before { @apply absolute left-2 top-1/2 size-1.5 -translate-y-1/2; }
+    .panel .estado::first-letter { text-transform: uppercase; }
+    .panel .tabla td { @apply py-2.5 max-sm:py-1; }
+    .herramienta-principal:hover { @apply border-sol-oscura bg-[#ffe873]; }
+
     .btn .chip { @apply -mr-1 grid size-6 place-items-center; transition: transform 0.25s var(--ease-rebote); }
     @media (hover: hover) { .btn:hover .chip { transform: translateX(4px); } }
     .enlace { @apply font-semibold text-tierra underline hover:text-tierra-oscura; }
@@ -292,6 +337,7 @@
     .tabla td { @apply border-b border-linea px-3 py-3 align-middle; }
     .tabla tbody tr { transition: background-color 0.15s; }
     .tabla tbody tr:hover { @apply bg-agua; }
+    @media (min-width: 1340px) { .tabla .col-amplia { min-width: 14rem; } }
     .tabla .num { @apply text-right cifra whitespace-nowrap; }
 
     /*

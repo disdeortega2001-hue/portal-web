@@ -53,7 +53,7 @@
     </div>
     <div>
         <label for="imagen" class="etiqueta">Foto del producto (opcional)</label>
-        <input type="file" id="imagen" name="imagen" accept="image/*" class="campo">
+        <input type="file" id="imagen" name="imagen" accept="image/*" class="campo" data-foto>
     </div>
     <div class="flex flex-col justify-center gap-2">
         <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="activo" value="1" <%= (esNuevo || producto?.activo) ? 'checked' : '' %>> Visible en catálogo</label>

@@ -6,8 +6,8 @@ const qsCot = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
     titulo: 'Cotizaciones',
     subtituloHtml: 'Solicitudes enviadas desde el portal público.',
     accionesHtml: `
-      <a href="/gestion/cotizaciones/exportar?${qsCot}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
-      <a href="/gestion/cotizaciones/pdf?${qsCot}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
+      <a href="/gestion/cotizaciones/exportar?${qsCot}" class="herramienta">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/cotizaciones/pdf?${qsCot}&auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
@@ -41,7 +41,7 @@ const qsCot = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString();
                         <tr>
                             <td class="whitespace-nowrap"><a href="/gestion/cotizaciones/<%= cot.id %>" class="enlace font-bold cifra"><%= cot.codigo %></a></td>
                             <td class="cifra whitespace-nowrap"><%= h.formatFechaHora(cot.fecha) %></td>
-                            <td><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %> · <%= cli?.telefono || '' %></div></td>
+                            <td class="col-amplia"><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %> · <%= cli?.telefono || '' %></div></td>
                             <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(cot.total) %></td>
                             <td><span class="estado estado-<%= cot.estado %>"><%= cot.estado %></span></td>
                             <td class="text-right"><a href="/gestion/cotizaciones/<%= cot.id %>" class="btn btn-linea btn-mini">Abrir</a></td>

@@ -2,11 +2,10 @@
 const esMiCuenta = usuario && usr.id === usuario.id;
 const esMaestro = usr.rol === 'admin';
 const bloquearMaestro = esMaestro && (!usuario || usuario.rol !== 'admin');
-const esCorreoLegacyRialto = usr.correo.toLowerCase().endsWith('@rialto7.test');
 const fechaIngresoVal = usr.fecha_ingreso ? h.formatDateInput(usr.fecha_ingreso) : '';
 const accionesHtml = `
-  <a href="/admin/usuarios" class="btn btn-linea btn-mini">${h.iconSvg('flecha-izq', 'size-4 shrink-0')} Todos los usuarios</a>
-  <button type="button" class="btn btn-linea btn-mini" onclick="window.imprimirDocumento()">${h.iconSvg('pdf', 'size-4 shrink-0')} Imprimir ficha</button>
+  <a href="/admin/usuarios" class="herramienta">${h.iconSvg('flecha-izq', 'size-4 shrink-0')} Todos los usuarios</a>
+  <button type="button" class="herramienta" onclick="window.imprimirDocumento()">${h.iconSvg('pdf', 'size-4 shrink-0')} Imprimir ficha</button>
 `;
 %>
 <%- include('../../partials/layout-top', { titulo: `Perfil · ${usr.nombre}` }) %>
@@ -57,7 +56,7 @@ const accionesHtml = `
             <div>
                 <label for="correo" class="etiqueta">Correo electrónico *</label>
                 <input type="email" id="correo" name="correo" value="<%= usr.correo %>" class="campo"
-                       data-correo-permitido <%= esCorreoLegacyRialto ? 'data-permitir-legacy-rialto="1"' : '' %>
+                       data-correo
                        placeholder="nombre@correo.com" required <%= bloquearMaestro ? 'readonly' : '' %>>
             </div>
             <div>
@@ -224,7 +223,7 @@ const accionesHtml = `
             <p class="text-xs text-tinta-suave">Trazabilidad de movimientos realizados por <%= usr.nombre %>.</p>
         </div>
         <a href="/admin/registro-de-cambios?usuario=<%= encodeURIComponent(usr.nombre) %>" class="btn btn-linea btn-mini">
-            Ver todo en Registro de cambios
+            Ver todo en Bitácora
         </a>
     </div>
     <div class="overflow-x-auto">

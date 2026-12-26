@@ -6,9 +6,9 @@ const qsPedidos = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString(
     titulo: 'Pedidos',
     subtituloHtml: 'Ventas de mostrador, cotizaciones convertidas y pedidos en línea.',
     accionesHtml: `
-      <a href="/gestion/pedidos/exportar?${qsPedidos}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
-      <a href="/gestion/pedidos/pdf?${qsPedidos}&auto=1" target="_blank" rel="noopener" class="btn btn-tierra">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
-      <a href="/gestion/pedidos/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
+      <a href="/gestion/pedidos/nuevo" class="herramienta herramienta-principal">${h.iconSvg('mas', 'size-4')} Nueva venta</a>
+      <a href="/gestion/pedidos/exportar?${qsPedidos}" class="herramienta">${h.iconSvg('excel', 'size-4')} Descargar Excel</a>
+      <a href="/gestion/pedidos/pdf?${qsPedidos}&auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} Imprimir / PDF</a>
     `
 }) %>
 
@@ -42,8 +42,8 @@ const qsPedidos = new URLSearchParams({ estado, ...(q ? { q } : {}) }).toString(
                         <tr>
                             <td class="whitespace-nowrap"><a href="/gestion/pedidos/<%= ped.id %>" class="enlace font-bold cifra"><%= ped.codigo %></a></td>
                             <td class="cifra whitespace-nowrap"><%= h.formatFechaHora(ped.fecha) %></td>
-                            <td><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %></div></td>
-                            <td class="capitalize"><%= ped.origen %></td>
+                            <td class="col-amplia"><div><%= cli?.nombre || '—' %></div><div class="apoyo text-xs cifra"><%= cli?.identificacion || '' %></div></td>
+                            <td><%= ({ cotizacion: 'Cotización', mostrador: 'Mostrador', portal: 'Portal' })[ped.origen] || ped.origen %></td>
                             <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(ped.total) %></td>
                             <td><span class="estado estado-<%= ped.estado %>"><%= ped.estado %></span></td>
                             <td><span class="estado estado-<%= ped.estado_pago %>"><%= ped.estado_pago.replace('_', ' ') %></span></td>

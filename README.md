@@ -26,6 +26,20 @@ Otros comandos útiles:
 
 > **¿Por qué Laravel 12 y no 10?** Laravel 10 dejó de recibir parches de seguridad en febrero de 2025, y Composer bloquea todas sus versiones por avisos de seguridad sin corregir. La tesis pide "Laravel 10 o superior" (Cuadro 30). Laravel 12 corre en PHP 8.2 y conserva la estructura de carpetas de Laravel 10 que usa este código (`app/Http/Kernel.php`), así que no hubo que reescribir nada.
 
+
+## Versión Node: accesos y seguridad
+
+El portal corre hoy en Node + Express (`npm install`, `npm run dev`, http://localhost:3000). Las secciones de Laravel de este documento describen la versión anterior.
+
+- Copia `.env.example` a `.env` y define `ADMIN_PASSWORD`. Si no lo haces, la clave inicial de `admin` aparece una sola vez en la consola.
+- Las cuentas `@rialto7.test` solo entran con `CLAVES_DEMO=1`. No lo actives en el portal publicado.
+- Los comprobantes de pago se guardan en `data/comprobantes` y solo los abre Administración o Dirección.
+- **Vercel:** importa el repositorio, crea una base Postgres (Neon) en *Storage* y conéctala al proyecto; Vercel agrega `DATABASE_URL`. Define además `ADMIN_PASSWORD`. Todo queda en esa base: datos, sesiones, fotos, comprobantes y respaldos. La base nace con el catálogo y sin ventas de ejemplo (`DATOS_DEMO=1` las incluye).
+- **Render:** `render.yaml` crea el servicio; al hacerlo pide `DATABASE_URL` (la de Neon) y `ADMIN_PASSWORD`. No hace falta nada más.
+- Para llevar a la nube lo que ya cargaste en tu computadora: descarga el *Respaldo completo* (.zip) en *Respaldos* y súbelo en *Respaldos* del portal publicado. En Vercel las subidas no pueden pasar de 4,5 MB.
+- Las pruebas de la base de datos necesitan `PRUEBAS_DATABASE_URL` con un Postgres vacío.
+- `npm test` ejecuta las pruebas de seguridad en carpetas temporales, sin tocar tus datos.
+
 ---
 
 ## 1. Instalación en otro equipo o servidor

@@ -1,0 +1,21 @@
+# Publicación en Render con la base de datos en Neon. Render pide DATABASE_URL y ADMIN_PASSWORD al crear el servicio.
+services:
+  - type: web
+    name: rialto7
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build
+    startCommand: npm start
+    healthCheckPath: /ingresar
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

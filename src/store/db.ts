@@ -1,12 +1,15 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { tieneClavePorDefecto } from '../services/acceso.ts';
 import { calcularComercial, type LineaEntrada } from '../services/calculadora.ts';
-import { METODOS_PAGO, OPCIONES_CREDITO } from '../services/helpers.ts';
+import { formatDateInput, METODOS_PAGO, OPCIONES_CREDITO } from '../services/helpers.ts';
 import { programarGuardado, type PersistedSnapshot } from './persistencia.ts';
 import type {
   Categoria,
   CategoriaNotaCliente,
   Cliente,
   ConfigEntry,
+  ContactoDocumento,
   Cotizacion,
   DetalleCotizacion,
   DetallePedido,
@@ -35,6 +38,9 @@ class Store {
   reportes: Reporte[] = [];
   registros: RegistroCambio[] = [];
   config: Map<string, ConfigEntry> = new Map();
+
+  /** Ingresos fallidos por cuenta y conexión (ver LimitadorIntentos). */
+  intentos: Record<string, { n: number; vence: number }> = {};
 
   private seq = {
     usuario: 1,
@@ -76,6 +82,7 @@ class Store {
       registros: this.registros,
       config: Array.from(this.config.entries()),
       seq: { ...this.seq },
+      intentos: this.intentos,
     };
   }
 
@@ -84,6 +91,7 @@ class Store {
     const asOptDate = (v: unknown): Date | null => (v ? asDate(v) : null);
     const maxId = (arr: Array<{ id: number }>) => arr.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
 
+    const claveAdminActual = this.usuarios.find((u) => u.rol === 'admin')?.contrasenaHash || '';
     if (Array.isArray(snap.usuarios)) {
       this.usuarios = (snap.usuarios as Usuario[]).map((u) => ({
         ...u,
@@ -172,6 +180,8 @@ class Store {
       );
     }
 
+    if (snap.intentos) this.intentos = snap.intentos;
+
     const s = snap.seq || {};
     const maxNotaId = this.clientes.reduce(
       (m, c) => Math.max(m, ...(c.notas || []).map((n) => Number(n.id) || 0)),
@@ -194,6 +204,35 @@ class Store {
     };
     this.asegurarDatosPagoPorDefecto();
     this.asegurarUsuarioAdmin();
+    // Un respaldo antiguo no puede devolver la clave «admin»
+    const admin = this.usuarios.find((u) => u.rol === 'admin')!;
+    if (tieneClavePorDefecto(admin.contrasenaHash)) admin.contrasenaHash = claveAdminActual;
+  }
+
+  /** Deja el catálogo, la configuración y el personal; quita los clientes y las ventas de ejemplo. */
+  quitarDatosDemo(): void {
+    this.usuarios = this.usuarios.filter((u) => u.rol !== 'cliente');
+    this.clientes = [];
+    this.cotizaciones = [];
+    this.detalleCotizaciones = [];
+    this.pedidos = [];
+    this.detallePedidos = [];
+    this.pagos = [];
+    this.movimientos = [];
+    this.reportes = [];
+    this.registros = [];
+    Object.assign(this.seq, { cliente: 1, cotizacion: 1, detCot: 1, pedido: 1, detPed: 1, pago: 1, mov: 1, rep: 1, reg: 1 });
+  }
+
+  /** Reemplaza la clave de fábrica del administrador por ADMIN_PASSWORD o, si no existe, por una al azar. */
+  asegurarClaveAdmin(): { cambio: boolean; generada: string | null } {
+    const admin = this.usuarios.find((u) => u.rol === 'admin')!;
+    if (!tieneClavePorDefecto(admin.contrasenaHash)) return { cambio: false, generada: null };
+    const delEntorno = String(process.env.ADMIN_PASSWORD || '').trim();
+    if (delEntorno && delEntorno.length < 10) throw new Error('ADMIN_PASSWORD debe tener al menos 10 caracteres.');
+    const clave = delEntorno || crypto.randomBytes(12).toString('base64url');
+    admin.contrasenaHash = bcrypt.hashSync(clave, 10);
+    return { cambio: true, generada: delEntorno ? null : clave };
   }
 
   private asegurarUsuarioAdmin(date = new Date()): void {
@@ -212,7 +251,7 @@ class Store {
       id: nuevoId,
       nombre: 'Administrador Maestro',
       correo: 'admin@gmail.com',
-      contrasenaHash: bcrypt.hashSync('admin', 8),
+      contrasenaHash: '',
       rol: 'admin',
       estado: 'activo',
       cedula: 'admin',
@@ -537,6 +576,11 @@ class Store {
     };
   }
 
+  /** Datos para mostrar al comprador: los que él escribió, nunca los de la ficha registrada. */
+  clienteDelDocumento(doc: { id_cliente: number; contacto?: ContactoDocumento | null }) {
+    return { ...this.clienteSeguro(doc.id_cliente), ...(doc.contacto || {}) };
+  }
+
   ultimaActividadCliente(cli: Cliente): Date {
     const timestamps: number[] = [];
     if (cli.createdAt) timestamps.push(new Date(cli.createdAt).getTime());
@@ -644,6 +688,10 @@ class Store {
 
     const pedidosHistoricos = this.pedidos.filter((p) => !p.deletedAt && p.id_cliente === cli.id).length;
     const cotizacionesHistoricas = this.cotizaciones.filter((c) => c.id_cliente === cli.id).length;
+
+    for (const doc of [...this.pedidos, ...this.cotizaciones]) {
+      if (doc.id_cliente === cli.id) doc.contacto = null;
+    }
 
     const idxC = this.clientes.findIndex((c) => c.id === cli.id);
     if (idxC !== -1) {
@@ -1043,6 +1091,10 @@ class Store {
     if (ped.estado === 'anulado') throw new Error('No puedes reportar un pago sobre un pedido anulado.');
     if (ped.estado_pago === 'pagado') throw new Error('Este pedido ya está pagado.');
     if (ped.estado_pago === 'por_verificar') throw new Error('Ya hay un pago esperando verificación.');
+    if (!Number.isFinite(datos.monto) || Math.round(datos.monto * 100) <= 0) {
+      throw new Error('El monto del pago debe ser mayor que cero.');
+    }
+    if (Number.isNaN(datos.fecha_pago.getTime())) throw new Error('La fecha del pago no es válida.');
 
     const metodo = ped.a_credito ? datos.metodo || 'pago_movil' : ped.metodo_pago || 'pago_movil';
     const moneda = METODOS_PAGO[metodo]?.moneda || 'USD';
@@ -1074,6 +1126,7 @@ class Store {
 
   verificarPago(pago: Pago, usuario: Usuario, fecha = new Date()): void {
     if (pago.estado !== 'por_verificar') throw new Error('Este pago ya fue procesado.');
+    if (!(pago.monto > 0 && pago.monto_usd > 0)) throw new Error('Este pago tiene un monto inválido. Recházalo.');
     pago.estado = 'verificado';
     pago.id_usuario_verifico = usuario.id;
     pago.verificado_en = fecha;
@@ -1106,7 +1159,7 @@ class Store {
     autoVerificar = true
   ): Pago {
     if (ped.estado === 'anulado') throw new Error('No puedes cobrar un pedido anulado.');
-    if (!(datos.monto > 0) || Number.isNaN(datos.monto)) {
+    if (!Number.isFinite(datos.monto) || Math.round(datos.monto * 100) <= 0) {
       throw new Error('El monto del pago debe ser mayor que cero.');
     }
     const moneda = METODOS_PAGO[datos.metodo]?.moneda || 'USD';
@@ -1588,8 +1641,8 @@ class Store {
     this.crearPedidoEnLinea(cliente1, [linea('CC55', 2)], 'efectivo', 'retiro', null, ahora);
 
     // 7. Reportes del mes
-    const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1).toISOString().slice(0, 10);
-    const hoyStr = ahora.toISOString().slice(0, 10);
+    const inicioMes = formatDateInput(new Date(ahora.getFullYear(), ahora.getMonth(), 1));
+    const hoyStr = formatDateInput(ahora);
     for (const tipo of ['ventas', 'inventario'] as const) {
       for (const formato of ['pdf', 'excel'] as const) {
         this.registrarReporte(directivo, tipo, formato, { desde: inicioMes, hasta: hoyStr }, 0);

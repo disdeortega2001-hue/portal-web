@@ -9,9 +9,9 @@ const fechaCorte = typeof corte5Meses !== 'undefined' ? corte5Meses : db.fechaCo
     titulo: 'Clientes',
     subtituloHtml: 'Directorio de clientes registrados, alertas internas y retención de datos.',
     accionesHtml: `
-      <a href="/gestion/clientes/exportar${qsExp}" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
-      <a href="/gestion/clientes/pdf${qsExp}?auto=1" target="_blank" rel="noopener" class="btn btn-linea">${h.iconSvg('pdf', 'size-4')} PDF</a>
-      <a href="/gestion/clientes/nuevo" class="btn btn-sol">${h.iconSvg('mas', 'size-4')} Nuevo cliente</a>
+      <a href="/gestion/clientes/nuevo" class="herramienta herramienta-principal">${h.iconSvg('mas', 'size-4')} Nuevo cliente</a>
+      <a href="/gestion/clientes/exportar${qsExp}" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel (tabla)</a>
+      <a href="/gestion/clientes/pdf${qsExp ? qsExp + '&' : '?'}auto=1" target="_blank" rel="noopener" class="herramienta">${h.iconSvg('pdf', 'size-4')} PDF</a>
     `
 }) %>
 
@@ -32,7 +32,7 @@ const fechaCorte = typeof corte5Meses !== 'undefined' ? corte5Meses : db.fechaCo
         <% if (listaElegibles.length > 0) { %>
             <form method="POST" action="/gestion/clientes/depurar-antiguos"
                   data-confirmar="¿Eliminar permanentemente los datos personales de <%= listaElegibles.length %> cliente(s) con más de 5 meses sin actividad? Sus pedidos históricos conservarán sus montos sin datos personales.">
-                <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta shrink-0">
+                <button class="btn btn-linea btn-mini btn-peligro shrink-0">
                     <%- h.iconSvg('papelera', 'size-4') %> Depurar (+5 meses)
                 </button>
             </form>
@@ -76,12 +76,12 @@ const fechaCorte = typeof corte5Meses !== 'undefined' ? corte5Meses : db.fechaCo
                             <td class="cifra whitespace-nowrap text-sm"><%= h.formatFecha(db.ultimaActividadCliente(c)) %></td>
                             <td class="text-right cifra"><%= nPed %></td>
                             <td class="text-right">
-                                <div class="inline-flex flex-wrap justify-end gap-1.5">
+                                <div class="inline-flex flex-wrap justify-end gap-1.5 sm:flex-nowrap">
                                     <a href="/gestion/clientes/<%= c.id %>/editar" class="btn btn-linea btn-mini">Editar</a>
                                     <% if (puedeAdmin) { %>
                                         <form method="POST" action="/gestion/clientes/<%= c.id %>?_method=DELETE"
                                               data-confirmar="¿Eliminar el registro del cliente <%= c.nombre %> (<%= c.identificacion %>)?">
-                                            <button class="btn btn-linea btn-mini !border-coral-tinta !text-coral-tinta">Eliminar</button>
+                                            <button class="btn btn-linea btn-mini btn-peligro">Eliminar</button>
                                         </form>
                                     <% } %>
                                 </div>

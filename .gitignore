@@ -3,6 +3,7 @@
 /public/build
 /public/hot
 /public/storage
+/public/uploads
 /storage/*.key
 /data
 /vendor
@@ -20,3 +21,4 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
+/.vercel

@@ -1,8 +1,37 @@
-<%- include('../partials/layout-top', { titulo: 'Configuración del portal' }) %>
+<%- include('../partials/layout-top', { titulo: 'Configuración' }) %>
 <%- include('../partials/encabezado', {
-    titulo: 'Configuración del portal',
+    titulo: 'Configuración',
     subtituloHtml: 'Impuestos, alertas de inventario, contacto de WhatsApp y métodos de pago.'
 }) %>
+
+<section class="lobulo mb-6 space-y-4 p-6" aria-labelledby="t-privacidad">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h2 id="t-privacidad" class="seccion-titulo">Quién puede ver el portal</h2>
+            <p class="mt-1 text-sm text-tinta-suave"><%= privado ? 'Solo las personas que abran tu enlace. No aparece en Google.' : 'Cualquier persona que conozca la dirección del portal.' %></p>
+        </div>
+        <span class="estado <%= privado ? 'estado-info' : 'estado-activo' %>"><%= privado ? 'Privado' : 'Abierto' %></span>
+    </div>
+    <% if (privado) { %>
+        <div x-data="{ copiado: false }">
+            <label for="enlace_compartir" class="etiqueta">Enlace para compartir</label>
+            <div class="flex flex-wrap gap-2">
+                <input type="text" id="enlace_compartir" value="<%= enlaceCompartir %>" readonly class="campo min-w-0 flex-1 basis-64" @focus="$el.select()">
+                <button type="button" class="btn btn-sol" @click="window.copiarTexto(document.getElementById('enlace_compartir').value).then((ok) => { if (ok) { copiado = true; setTimeout(() => copiado = false, 2000); } })"><span x-text="copiado ? '¡Copiado!' : 'Copiar enlace'">Copiar enlace</span></button>
+            </div>
+            <p class="ayuda">Quien lo abra ve el catálogo y puede comprar, pero no entra al panel.</p>
+        </div>
+    <% } %>
+    <div class="flex flex-wrap gap-2">
+        <% if (privado) { %>
+            <form method="POST" action="/admin/configuracion/enlace" data-confirmar="El enlace actual dejará de funcionar para todos los que lo tienen. ¿Crear uno nuevo?"><button class="btn btn-linea">Cambiar enlace</button></form>
+        <% } %>
+        <form method="POST" action="/admin/configuracion/privacidad?_method=PUT" <%- privado ? 'data-confirmar="Cualquier persona podrá ver el portal. ¿Abrirlo a todos?"' : '' %>>
+            <input type="hidden" name="portal_privado" value="<%= privado ? '0' : '1' %>">
+            <button class="btn btn-linea"><%= privado ? 'Abrir a todos' : 'Dejar solo con enlace' %></button>
+        </form>
+    </div>
+</section>
 
 <form method="POST" action="/admin/configuracion?_method=PUT" class="space-y-6">
     <div class="lobulo grid gap-4 p-6 sm:grid-cols-2">

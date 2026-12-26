@@ -1,17 +1,19 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { db } from '../store/db.ts';
 import { guardarAhora } from '../store/persistencia.ts';
 import * as h from '../services/helpers.ts';
 import {
+  clienteDeInvitado,
   flashRedirect,
   getCartLineas,
   getCartResumen,
+  leerArchivo,
   parseClienteForm,
-  resolveOrCreateCliente,
   resolvePublicOrigin,
-  uploadArchivo,
   uploadMemory,
 } from '../middleware/context.ts';
+import { errorDeArchivo, guardarArchivo } from '../services/archivos.ts';
+import type { ContactoDocumento } from '../types.ts';
 import { calcularComercial } from '../services/calculadora.ts';
 
 export const publicRouter = Router();
@@ -327,13 +329,14 @@ publicRouter.post('/cotizaciones', async (req, res) => {
   }
 
   let cli = req.cliente;
+  let contacto: ContactoDocumento | null = null;
   if (!cli) {
     const parsed = parseClienteForm(req.body, false);
     if (parsed.errors || !parsed.datos) {
       flashRedirect(req, res, '/carrito', { old: req.body, errors: parsed.errors });
       return;
     }
-    cli = resolveOrCreateCliente(parsed.datos);
+    ({ cliente: cli, contacto } = clienteDeInvitado(parsed.datos));
     if (req.body.recordar) {
       req.session.recordado = {
         tipo_identificacion: parsed.datos.tipo_identificacion,
@@ -352,9 +355,10 @@ publicRouter.post('/cotizaciones', async (req, res) => {
     String(req.body.observaciones || '').trim() || null,
     req.session.moneda || 'USD'
   );
+  cot.contacto = contacto;
   req.session.cart = {};
   db.registrarCambio(
-    req.usuario || `Cliente: ${cli.nombre}`,
+    req.usuario || `Cliente: ${contacto?.nombre || cli.nombre}`,
     'Creación',
     'Cotización',
     `${cot.codigo} (${cot.moneda_pago} ${cot.total.toFixed(2)}) · ${cli.identificacion}`
@@ -383,7 +387,7 @@ publicRouter.get('/cotizaciones/:id', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'No tienes acceso a esta cotización o el enlace venció.' });
     return;
   }
-  const cliente = db.clienteSeguro(cot.id_cliente);
+  const cliente = db.clienteDelDocumento(cot);
   const rutaFirmada = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}`) : `/cotizaciones/${cot.id}`;
   const fullUrl = `${resolvePublicOrigin(req)}${rutaFirmada}`;
   const urlPdf = req.query.sig ? h.signPath(`/cotizaciones/${cot.id}/pdf`) : `/cotizaciones/${cot.id}/pdf`;
@@ -405,7 +409,7 @@ publicRouter.get('/cotizaciones/:id/pdf', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'Enlace inválido o vencido.' });
     return;
   }
-  const cliente = db.clienteSeguro(cot.id_cliente);
+  const cliente = db.clienteDelDocumento(cot);
   res.render('cotizaciones/documento', {
     tipo: 'cotizacion',
     cotizacion: cot,
@@ -472,14 +476,28 @@ publicRouter.post('/comprar', (req, res) => {
     return;
   }
 
+  if (esCredito) {
+    const credito = req.cliente
+      ? buildCreditoInfo(
+          req,
+          ...(['USD', 'VES'] as const).map((m) => getCartResumen(req, m).total) as [number, number]
+        )
+      : null;
+    if (!credito?.opciones[metodo].alcanza) {
+      flashRedirect(req, res, '/comprar', { old: req.body, errors: { metodo_pago: 'No tienes crédito disponible para esta compra.' } });
+      return;
+    }
+  }
+
   let cli = req.cliente;
+  let contacto: ContactoDocumento | null = null;
   if (!cli) {
     const parsed = parseClienteForm(req.body, false);
     if (parsed.errors || !parsed.datos) {
       flashRedirect(req, res, '/comprar', { old: req.body, errors: parsed.errors });
       return;
     }
-    cli = resolveOrCreateCliente(parsed.datos);
+    ({ cliente: cli, contacto } = clienteDeInvitado(parsed.datos));
     if (req.body.recordar) {
       req.session.recordado = {
         tipo_identificacion: parsed.datos.tipo_identificacion,
@@ -499,9 +517,10 @@ publicRouter.post('/comprar', (req, res) => {
       entrega,
       String(req.body.observaciones || '').trim() || null
     );
+    ped.contacto = contacto;
     req.session.cart = {};
     db.registrarCambio(
-      req.usuario || `Cliente: ${cli.nombre}`,
+      req.usuario || `Cliente: ${contacto?.nombre || cli.nombre}`,
       'Creación',
       'Pedido en línea',
       `${ped.codigo} (${ped.moneda_pago} ${ped.total.toFixed(2)}, ${metodo}) · ${cli.identificacion}`
@@ -532,7 +551,7 @@ publicRouter.get('/pedido/:id', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'No tienes acceso a este pedido o el enlace venció.' });
     return;
   }
-  const cli = db.clienteSeguro(ped.id_cliente);
+  const cli = db.clienteDelDocumento(ped);
   const metodosDisp = db.metodosDisponibles();
   const metodosAbono = Object.fromEntries(Object.entries(metodosDisp).filter(([, m]) => m.en_linea));
   const firmado = h.signPath(`/pedido/${ped.id}`);
@@ -559,7 +578,7 @@ publicRouter.get('/pedido/:id/comprobante', (req, res) => {
     res.status(403).render('error', { codigo: 403, mensaje: 'Enlace inválido o vencido.' });
     return;
   }
-  const cli = db.clienteSeguro(ped.id_cliente);
+  const cli = db.clienteDelDocumento(ped);
   res.render('cotizaciones/documento', {
     tipo: 'pedido',
     pedido: ped,
@@ -569,6 +588,15 @@ publicRouter.get('/pedido/:id/comprobante', (req, res) => {
     volverUrl: req.cliente ? `/mi-cuenta/pedidos/${ped.id}` : h.signPath(`/pedido/${ped.id}`),
   });
 });
+
+/** Se comprueba el permiso antes de leer el archivo adjunto. */
+export function exigirAccesoPedido(req: Request, res: Response, next: NextFunction): void {
+  if (!autorizarPedidoAcceso(req, Number(req.params.id))) {
+    res.status(403).render('error', { codigo: 403, mensaje: 'No autorizado.' });
+    return;
+  }
+  next();
+}
 
 export function handlePedidoPago(req: Request, res: Response): void {
   const id = Number(req.params.id);
@@ -581,17 +609,20 @@ export function handlePedidoPago(req: Request, res: Response): void {
   const cli = db.clientes.find((c) => c.id === ped.id_cliente);
   const actor = req.usuario || `Cliente: ${cli?.nombre || '#' + ped.id_cliente}`;
   try {
+    const errorArchivo = req.errorArchivo || (req.file && errorDeArchivo(req.file.buffer, 'comprobante'));
+    if (errorArchivo) throw new Error(errorArchivo);
     const pago = db.reportarPago(ped, {
       metodo: String(req.body?.metodo || ''),
       referencia: String(req.body?.referencia || '').trim(),
-      fecha_pago: req.body?.fecha_pago ? new Date(String(req.body.fecha_pago)) : new Date(),
+      fecha_pago: req.body?.fecha_pago ? new Date(`${String(req.body.fecha_pago)}T12:00:00`) : new Date(),
       monto: Number(String(req.body?.monto || 0).replace(',', '.')),
-      comprobante: req.file ? `uploads/${req.file.filename}` : null,
     });
+    if (req.file) pago.comprobante = guardarArchivo(req.file.buffer, 'comprobante');
     db.registrarCambio(actor, 'Reporte de pago', 'Pago', `${ped.codigo} · Pago #${pago.id} (${pago.moneda} ${pago.monto}) · Ref. ${pago.referencia}`);
     flashRedirect(req, res, backUrl, { exito: 'Pago reportado. Lo verificamos pronto y te avisamos.' });
   } catch (err) {
-    flashRedirect(req, res, backUrl, { error: (err as Error).message });
+    const { metodo = '', referencia = '', fecha_pago = '', monto = '' } = (req.body ?? {}) as Record<string, string>;
+    flashRedirect(req, res, backUrl, { error: (err as Error).message, old: { metodo, referencia, fecha_pago, monto } });
   }
 }
 
@@ -623,5 +654,5 @@ export function handlePedidoDevolucion(req: Request, res: Response): void {
   }
 }
 
-publicRouter.post('/pedido/:id/pago', uploadArchivo.single('comprobante'), handlePedidoPago);
+publicRouter.post('/pedido/:id/pago', exigirAccesoPedido, leerArchivo('comprobante'), handlePedidoPago);
 publicRouter.post('/pedido/:id/devolucion', handlePedidoDevolucion);

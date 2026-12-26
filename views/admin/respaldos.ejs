@@ -1,11 +1,11 @@
 <%- include('../partials/layout-top', { titulo: 'Respaldos y copias de seguridad' }) %>
 <%- include('../partials/encabezado', {
     titulo: 'Respaldos y copia de seguridad',
-    subtituloHtml: 'Descarga todo el portal en Excel o JSON, guarda puntos de restauración y sube respaldos anteriores.',
+    subtituloHtml: 'Descarga una copia de todo el portal y guárdala en un pendrive o en la nube.',
     accionesHtml: `
-      <a href="/admin/respaldos/excel-completo" class="btn btn-linea">${h.iconSvg('excel', 'size-4')} Copia completa Excel</a>
-      <a href="/admin/respaldos/actual.json" class="btn btn-linea">${h.iconSvg('descarga', 'size-4')} Descargar JSON</a>
-      <form method="POST" action="/admin/respaldos" class="inline"><button class="btn btn-sol">${h.iconSvg('escudo', 'size-4')} Crear respaldo ahora</button></form>
+      <form method="POST" action="/admin/respaldos" class="contents"><button class="herramienta herramienta-principal">${h.iconSvg('escudo', 'size-4')} Crear respaldo ahora</button></form>
+      <a href="/admin/respaldos/excel-completo" class="herramienta">${h.iconSvg('excel', 'size-4')} Copia completa Excel</a>
+      <a href="/admin/respaldos/completo.zip" class="herramienta">${h.iconSvg('descarga', 'size-4')} Respaldo completo</a>
     `
 }) %>
 
@@ -37,13 +37,13 @@
           data-confirmar="Esto reemplazará los datos actuales del portal con los del archivo seleccionado. ¿Continuar?"
           class="lobulo min-w-0 p-5 space-y-4">
         <div>
-            <h2 class="seccion-titulo">Restaurar desde archivo (.json)</h2>
-            <p class="mt-1 text-sm text-tinta-suave">Si guardaste un respaldo <code>.json</code> en tu computadora o USB, súbelo aquí para recuperar todos tus productos, clientes, ventas y usuarios al instante.</p>
+            <h2 class="seccion-titulo">Restaurar desde un archivo</h2>
+            <p class="mt-1 text-sm text-tinta-suave">Sube el <strong>respaldo completo</strong> (.zip) para recuperar los datos, las fotos y los comprobantes. También sirven los respaldos .json, que traen solo los datos. Antes de reemplazar nada, guardamos cómo está el portal ahora.</p>
         </div>
         <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
             <div class="min-w-0">
-                <label for="archivo_respaldo" class="etiqueta">Archivo de respaldo (.json) *</label>
-                <input type="file" id="archivo_respaldo" name="archivo_respaldo" accept=".json,application/json" class="campo w-full min-w-0 text-sm" required>
+                <label for="archivo_respaldo" class="etiqueta">Archivo de respaldo (.zip o .json) *</label>
+                <input type="file" id="archivo_respaldo" name="archivo_respaldo" accept=".zip,.json" class="campo w-full min-w-0 text-sm" required>
             </div>
             <button class="btn btn-tierra shrink-0">Subir y restaurar copia</button>
         </div>
@@ -58,7 +58,7 @@
                 <thead><tr><th>Archivo</th><th>Fecha</th><th class="text-right">Registros</th><th class="text-right">Acciones</th></tr></thead>
                 <tbody>
                     <% if (respaldos.length === 0) { %>
-                        <tr><td colspan="4" class="apoyo py-8 text-center">No hay puntos guardados todavía. Pulsa «Crear respaldo ahora» o descarga tu copia JSON/Excel arriba.</td></tr>
+                        <tr><td colspan="4" class="apoyo py-8 text-center">No hay puntos guardados todavía. Pulsa «Crear respaldo ahora» o descarga tu respaldo completo arriba.</td></tr>
                     <% } else { %>
                         <% for (const r of respaldos) { %>
                             <tr>
