@@ -1,0 +1,6 @@
+<% if (doc.contacto) { %>
+    <div class="aviso aviso-info mt-3 text-sm" role="note">
+        <%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+        <p><strong>Enviado sin cuenta con este documento.</strong> Quien compró escribió: <%= doc.contacto.nombre %> · <span class="cifra"><%= doc.contacto.telefono %></span><%= doc.contacto.correo ? ' · ' + doc.contacto.correo : '' %> · <%= doc.contacto.direccion %>. Confirma con el cliente antes de despachar; su ficha no se modificó.</p>
+    </div>
+<% } %>

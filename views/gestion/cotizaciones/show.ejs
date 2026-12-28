@@ -1,0 +1,89 @@
+<%- include('../../partials/layout-top', { titulo: cotizacion.codigo }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/cotizaciones',
+    volverTexto: 'Cotizaciones',
+    titulo: cotizacion.codigo,
+    subtituloHtml: `<span class="estado estado-${cotizacion.estado}">${cotizacion.estado}</span> · <span class="cifra">${h.formatFechaHora(cotizacion.fecha)}</span>`,
+    accionesHtml: `
+      <a href="/gestion/cotizaciones/${cotizacion.id}/excel" class="herramienta">${h.iconSvg('excel', 'size-4')} Excel</a>
+      <a href="/cotizaciones/${cotizacion.id}/pdf" target="_blank" class="herramienta">${h.iconSvg('pdf', 'size-4')} PDF</a>
+    `
+}) %>
+
+<%
+const reqStock = new Map();
+for (const d of detalles) {
+  reqStock.set(d.id_producto, (reqStock.get(d.id_producto) || 0) + d.cantidad);
+}
+const faltantesCot = [];
+for (const [idProd, cant] of reqStock.entries()) {
+  const dItem = detalles.find((x) => x.id_producto === idProd);
+  const prod = dItem ? dItem.producto : null;
+  const disp = prod ? db.disponibleDeProducto(prod) : 0;
+  if (!prod || prod.deletedAt || !prod.activo || disp < cant) {
+    faltantesCot.push(`${prod?.codigo_fabrica || '#' + idProd}: pide ${cant}, disponible ${disp}`);
+  }
+}
+%>
+<div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div class="min-w-0 space-y-6">
+        <div class="lobulo p-5">
+            <h2 class="seccion-titulo">Cliente</h2>
+            <p class="mt-2 font-bold"><%= cliente.nombre %> · <span class="cifra"><%= cliente.identificacion %></span></p>
+            <p class="apoyo text-sm cifra"><%= cliente.telefono %><%= cliente.correo ? ' · ' + cliente.correo : '' %></p>
+            <p class="apoyo text-sm"><%= cliente.direccion %></p>
+            <%- include('../../partials/contacto-invitado', { doc: cotizacion }) %>
+            <% const waCli = h.whatsappClienteUrl(cliente.telefono, `Hola ${cliente.nombre}, te contactamos de Inversiones Rialto 7 por tu cotización ${cotizacion.codigo}.`); %>
+            <% if (waCli) { %>
+                <a href="<%= waCli %>" target="_blank" rel="noopener" class="btn btn-linea btn-mini mt-3"><%- h.iconSvg('whatsapp', 'size-4') %> Escribir al cliente</a>
+            <% } %>
+            <% if (cotizacion.observaciones) { %><p class="mt-3 rounded-[6px] bg-agua p-3 text-sm"><strong>Observaciones:</strong> <%= cotizacion.observaciones %></p><% } %>
+        </div>
+
+        <div class="lobulo min-w-0">
+            <div class="overflow-x-auto">
+                <table class="tabla">
+                    <thead><tr><th>Código</th><th>Producto</th><th class="text-right">Cant.</th><th class="text-right">Disp.</th><th class="text-right">P. Unit.</th><th class="text-right">Subtotal</th></tr></thead>
+                    <tbody>
+                        <% for (const d of detalles) { %>
+                            <% const dispDet = db.disponibleDeProducto(d.producto); %>
+                            <tr>
+                                <td class="codigo whitespace-nowrap"><%= d.producto.codigo_fabrica %></td>
+                                <td><%= d.producto.nombre %></td>
+                                <td class="text-right cifra"><%= d.cantidad %></td>
+                                <td class="text-right cifra <%= dispDet < d.cantidad ? 'font-bold text-coral-tinta' : '' %>"><%= dispDet %></td>
+                                <td class="text-right cifra whitespace-nowrap"><%= h.formatUsd(d.precio_unitario) %></td>
+                                <td class="text-right font-bold cifra whitespace-nowrap"><%= h.formatUsd(d.subtotal) %></td>
+                            </tr>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <% if (cotizacion.estado === 'pendiente') { %>
+            <% if (faltantesCot.length > 0) { %>
+                <div class="aviso aviso-error" role="alert">
+                    <%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+                    <div>
+                        <p class="font-bold">Inventario insuficiente para convertir esta cotización en pedido</p>
+                        <p class="text-sm"><%= faltantesCot.join(' · ') %>. Repón el stock o rechaza la cotización.</p>
+                    </div>
+                </div>
+            <% } %>
+            <div class="lobulo flex flex-wrap items-start justify-between gap-4 p-5">
+                <form method="POST" action="/gestion/cotizaciones/<%= cotizacion.id %>/convertir" data-confirmar="¿Convertir esta cotización en un pedido pendiente?">
+                    <button class="btn btn-sol btn-grande" <%= faltantesCot.length > 0 ? 'disabled' : '' %>>Convertir en pedido <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+                </form>
+                <form method="POST" action="/gestion/cotizaciones/<%= cotizacion.id %>/rechazar" class="flex flex-wrap gap-2" data-confirmar="¿Marcar esta cotización como rechazada?">
+                    <input type="text" name="motivo" class="campo max-w-xs" placeholder="Motivo (opcional)">
+                    <button class="btn btn-linea btn-peligro">Rechazar</button>
+                </form>
+            </div>
+        <% } %>
+    </div>
+
+    <div class="min-w-0 lg:sticky lg:top-6 lg:self-start"><%- include('../../partials/resumen', { r: cotizacion }) %></div>
+</div>
+
+<%- include('../../partials/layout-bottom') %>

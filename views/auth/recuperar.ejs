@@ -1,0 +1,70 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Recuperar contraseña</h1>
+  <p class="mt-2 text-white/80">Recupera el acceso de inmediato con un código de respaldo o registra una solicitud para el Directivo.</p>
+`;
+const oldVals = typeof old !== 'undefined' && old ? old : {};
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const modoInicial = oldVals.modo === 'solicitud' ? 'solicitud' : 'codigo';
+%>
+<%- include('../partials/layout-top', { titulo: 'Recuperar contraseña', cabeceraHtml, ocultarErroresGlobales: true }) %>
+
+<div class="mx-auto max-w-lg space-y-5" x-data="{ modo: '<%= modoInicial %>' }">
+    <div class="grid grid-cols-2 gap-2 lobulo p-1.5">
+        <button type="button" @click="modo = 'codigo'"
+                :class="modo === 'codigo' ? 'bg-rialto text-white' : 'text-tinta-suave hover:bg-agua'"
+                class="min-h-11 px-3 py-2 text-sm font-extrabold uppercase tracking-[0.04em] transition-colors">
+            Tengo código de respaldo
+        </button>
+        <button type="button" @click="modo = 'solicitud'"
+                :class="modo === 'solicitud' ? 'bg-rialto text-white' : 'text-tinta-suave hover:bg-agua'"
+                class="min-h-11 px-3 py-2 text-sm font-extrabold uppercase tracking-[0.04em] transition-colors">
+            Pedir ayuda al Directivo
+        </button>
+    </div>
+
+    <form x-show="modo === 'codigo'" method="POST" action="/recuperar-contrasena/codigo" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
+        <div class="aviso aviso-info" role="status">
+            <%- h.iconSvg('escudo', 'mt-0.5 size-5 shrink-0') %>
+            <p class="text-sm">Ingresa tu <strong>cédula o correo</strong> junto a tu <strong>código único de respaldo</strong> para crear una nueva contraseña al instante.</p>
+        </div>
+        <div>
+            <label for="usuario_cod" class="etiqueta">Cédula, RIF o correo *</label>
+            <input type="text" id="usuario_cod" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo <%= errs.usuario ? 'is-invalid' : '' %>" required placeholder="Ej. V-26450118 o nombre@correo.com">
+            <p class="error-campo"><%= errs.usuario || 'Ingresa tu cédula, RIF o correo.' %></p>
+        </div>
+        <div>
+            <label for="codigo" class="etiqueta">Código de respaldo *</label>
+            <input type="text" id="codigo" name="codigo" class="campo font-mono uppercase tracking-wider <%= errs.codigo ? 'is-invalid' : '' %>" required placeholder="Ej. A3F9-8B2C" autocomplete="off">
+            <p class="error-campo"><%= errs.codigo || 'Ingresa tu código de respaldo.' %></p>
+        </div>
+        <div>
+            <label for="nueva_contrasena" class="etiqueta">Nueva contraseña *</label>
+            <input type="password" id="nueva_contrasena" name="nueva_contrasena" class="campo <%= errs.nueva_contrasena ? 'is-invalid' : '' %>" required minlength="8" autocomplete="new-password">
+            <p class="error-campo"><%= errs.nueva_contrasena || 'Debe tener al menos 8 caracteres.' %></p>
+        </div>
+        <div>
+            <label for="nueva_contrasena_confirmacion" class="etiqueta">Confirmar nueva contraseña *</label>
+            <input type="password" id="nueva_contrasena_confirmacion" name="nueva_contrasena_confirmacion" class="campo <%= errs.nueva_contrasena_confirmacion ? 'is-invalid' : '' %>" required minlength="8" autocomplete="new-password">
+            <p class="error-campo"><%= errs.nueva_contrasena_confirmacion || 'Repite la nueva contraseña.' %></p>
+        </div>
+        <button class="btn btn-sol btn-grande w-full">Restablecer con código <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+    </form>
+
+    <form x-show="modo === 'solicitud'" x-cloak method="POST" action="/recuperar-contrasena" class="lobulo needs-validation space-y-5 p-6 sm:p-8" novalidate>
+        <div class="aviso aviso-info" role="status">
+            <%- h.iconSvg('info', 'mt-0.5 size-5 shrink-0') %>
+            <p class="text-sm"><strong>¿Eres personal de Rialto 7?</strong> Registra tu correo aquí. El <strong>Directivo</strong> podrá habilitar tu acceso y asignarte una clave temporal en <em>Administración → Usuarios</em>.</p>
+        </div>
+        <div>
+            <label for="usuario" class="etiqueta">Cédula, RIF o correo *</label>
+            <input type="text" id="usuario" name="usuario" value="<%= oldVals.usuario || '' %>" class="campo" required placeholder="Ej. V-12345678 o nombre@correo.com">
+            <p class="error-campo">Ingresa tu cédula, RIF o correo registrado.</p>
+        </div>
+        <button class="btn btn-tierra btn-grande w-full">Registrar solicitud <span class="chip"><%- h.iconSvg('flecha', 'size-4') %></span></button>
+    </form>
+
+    <p class="text-center"><a href="/ingresar" class="enlace">Volver a ingresar</a></p>
+</div>
+
+<%- include('../partials/layout-bottom') %>

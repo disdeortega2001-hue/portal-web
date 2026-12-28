@@ -1,0 +1,11 @@
+kind: wasmer.io/App.v0
+# La base de datos de Wasmer solo existe en esta región
+locality:
+  regions:
+    - fr-roub1
+capabilities:
+  database:
+    engine: postgres
+env:
+  NODE_ENV: production
+  TRUST_PROXY: "1"

@@ -1,0 +1,187 @@
+<%- include('../../partials/layout-top', { titulo: 'Nueva venta' }) %>
+<%- include('../../partials/encabezado', {
+    volver: '/gestion/pedidos',
+    volverTexto: 'Pedidos',
+    titulo: 'Nueva venta de mostrador',
+    subtituloHtml: 'Selecciona el cliente, agrega los productos y registra el pedido.'
+}) %>
+
+<%
+const clienteInicial = (typeof clienteSeleccionado !== 'undefined' && clienteSeleccionado) ? clienteSeleccionado : (clientes[0]?.id ?? '');
+const mapaNotasClientes = Object.fromEntries(
+  clientes
+    .filter(c => (c.notas || []).length > 0)
+    .map(c => [
+      String(c.id),
+      (c.notas || []).map(n => ({
+        etiqueta: h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.etiqueta || 'Nota',
+        alerta: Boolean(h.CATEGORIAS_NOTA_CLIENTE[n.categoria]?.alerta),
+        texto: n.texto
+      }))
+    ])
+);
+%>
+<form method="POST" action="/gestion/pedidos" class="needs-validation grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]" novalidate
+      x-data="{
+        siguienteId: 2,
+        clienteId: '<%= clienteInicial %>',
+        notasClientes: <%- h.escapeHtml(JSON.stringify(mapaNotasClientes)) %>,
+        lineas: [{ _id: 1, id_producto: '', cantidad: 1 }],
+        moneda: 'USD',
+        aCredito: false,
+        productos: <%- h.escapeHtml(JSON.stringify(productos.map(p => ({ id: p.id, codigo: p.codigo_fabrica, nombre: p.nombre, precio: p.precio, stock: p.stock, disponible: db.disponibleDeProducto(p), exento: p.exento_iva })))) %>,
+        tasa: <%= db.tasaCambio() %>,
+        ivaPct: <%= db.porcentajeIva() %>,
+        igtfPct: <%= db.porcentajeIgtf() %>,
+        notasActuales() { return this.notasClientes[String(this.clienteId)] || []; },
+        agregarLinea() {
+          this.lineas.push({ _id: this.siguienteId++, id_producto: '', cantidad: 1 });
+        },
+        quitarLinea(idx) {
+          this.lineas.splice(idx, 1);
+        },
+        prod(id) { return this.productos.find(p => String(p.id) === String(id)); },
+        usadoEnOtrasLineas(idProd, idxActual) {
+          if (!idProd) return 0;
+          return this.lineas.reduce((s, item, i) => {
+            if (i === idxActual || String(item.id_producto) !== String(idProd)) return s;
+            return s + Math.max(0, Math.floor(Number(item.cantidad) || 0));
+          }, 0);
+        },
+        maxParaLinea(idx) {
+          const l = this.lineas[idx];
+          const p = l ? this.prod(l.id_producto) : null;
+          if (!p) return 999999;
+          return Math.max(0, p.disponible - this.usadoEnOtrasLineas(p.id, idx));
+        },
+        ajustarLineaAlCambiarProducto(idx) {
+          const l = this.lineas[idx];
+          const maxDisp = this.maxParaLinea(idx);
+          if (l && l.id_producto && maxDisp > 0 && Number(l.cantidad) > maxDisp) {
+            l.cantidad = maxDisp;
+          }
+        },
+        errorLinea(idx) {
+          const l = this.lineas[idx];
+          if (!l || !l.id_producto) return '';
+          const p = this.prod(l.id_producto);
+          if (!p) return 'Producto inválido.';
+          if (p.disponible <= 0) return 'Este producto está agotado (0 disponibles).';
+          const cant = Math.floor(Number(l.cantidad) || 0);
+          if (cant < 1) return 'Ingresa al menos 1 unidad.';
+          const maxDisp = this.maxParaLinea(idx);
+          if (cant > maxDisp) {
+            return 'Supera lo disponible (' + maxDisp + ' und. libres de ' + p.disponible + ' disponibles).';
+          }
+          return '';
+        },
+        algunErrorStock() {
+          return this.lineas.some((l, idx) => Boolean(l.id_producto && this.errorLinea(idx)));
+        },
+        subtotal() {
+          return this.lineas.reduce((s, l) => { const p = this.prod(l.id_producto); return s + (p ? p.precio * (Number(l.cantidad) || 0) : 0); }, 0);
+        },
+        impuesto() {
+          if (this.moneda === 'USD') return Math.round(this.subtotal() * this.igtfPct) / 100;
+          const gravado = this.lineas.reduce((s, l) => { const p = this.prod(l.id_producto); return s + (p && !p.exento ? p.precio * (Number(l.cantidad) || 0) : 0); }, 0);
+          return Math.round(gravado * this.ivaPct) / 100;
+        },
+        total() { return Math.round((this.subtotal() + this.impuesto()) * 100) / 100; },
+        fmt(v) { return 'USD ' + Number(v || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+      }">
+    <div class="min-w-0 space-y-6">
+        <div class="lobulo space-y-4 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="id_cliente" class="etiqueta !mb-0">Cliente *</label>
+                <a href="/gestion/clientes/nuevo?volver=/gestion/pedidos/nuevo" class="enlace text-sm">+ Registrar cliente nuevo</a>
+            </div>
+            <select id="id_cliente" name="id_cliente" x-model="clienteId" class="campo" required>
+                <% for (const c of clientes) { %>
+                    <option value="<%= c.id %>" <%= (typeof clienteSeleccionado !== 'undefined' && clienteSeleccionado === c.id) ? 'selected' : '' %>><%= c.identificacion %> · <%= c.nombre %><%= c.credito_habilitado ? ' (Crédito habilitado)' : '' %></option>
+                <% } %>
+            </select>
+
+            <div x-show="notasActuales().length > 0" x-cloak class="aviso aviso-atencion flex-col" role="status">
+                <p class="font-bold">Alertas / notas internas registradas para este cliente:</p>
+                <ul class="list-disc pl-5 text-sm space-y-0.5">
+                    <template x-for="(n, i) in notasActuales()" :key="i">
+                        <li><strong x-text="n.etiqueta + ': '"></strong><span x-text="n.texto"></span></li>
+                    </template>
+                </ul>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="etiqueta">Moneda de pago</label>
+                    <select name="moneda_pago" x-model="moneda" class="campo">
+                        <option value="USD">Dólares (IGTF <%= db.porcentajeIgtf() %>%)</option>
+                        <option value="VES">Bolívares (IVA <%= db.porcentajeIva() %>%)</option>
+                    </select>
+                </div>
+                <label class="flex items-center gap-3 pt-6 font-semibold">
+                    <input type="checkbox" name="a_credito" value="1" x-model="aCredito"> Registrar a crédito (requiere crédito habilitado)
+                </label>
+            </div>
+        </div>
+
+        <div class="lobulo space-y-4 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="seccion-titulo">Productos</h2>
+                <button type="button" class="btn btn-linea btn-mini" @click="agregarLinea()"><%- h.iconSvg('mas', 'size-4') %> Agregar línea</button>
+            </div>
+            <template x-if="lineas.length === 0">
+                <div class="rounded-[8px] border border-dashed border-linea px-4 py-6 text-center">
+                    <p class="apoyo text-sm">No hay productos agregados en esta venta.</p>
+                    <button type="button" class="btn btn-linea btn-mini mt-3" @click="agregarLinea()"><%- h.iconSvg('mas', 'size-4') %> Agregar producto</button>
+                </div>
+            </template>
+            <template x-for="(l, idx) in lineas" :key="l._id">
+                <div class="space-y-1.5 border-b border-linea pb-3">
+                    <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_6.5rem_auto] lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
+                        <div class="min-w-0">
+                            <label class="etiqueta">Repuesto</label>
+                            <select :name="'items[' + idx + '][id_producto]'" x-model="l.id_producto" @change="ajustarLineaAlCambiarProducto(idx)" class="campo" required>
+                                <option value="">Selecciona un repuesto…</option>
+                                <% for (const p of productos) { %>
+                                    <% const disp = db.disponibleDeProducto(p); %>
+                                    <option value="<%= p.id %>" <%= disp <= 0 ? 'disabled' : '' %>>
+                                        <%= p.codigo_fabrica %> · <%= p.nombre %> ($<%= p.precio %>, disp: <%= disp %><%= disp <= 0 ? ' · Agotado' : '' %>)
+                                    </option>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="etiqueta">Cant.</label>
+                            <input type="number" :name="'items[' + idx + '][cantidad]'" x-model.number="l.cantidad"
+                                   min="1" :max="l.id_producto ? Math.max(1, maxParaLinea(idx)) : 999999"
+                                   maxlength="6" class="campo cifra" :class="errorLinea(idx) ? 'is-invalid' : ''"
+                                   data-solo-numeros required>
+                        </div>
+                        <button type="button" class="btn btn-linea btn-mini btn-peligro" @click="quitarLinea(idx)">Quitar</button>
+                    </div>
+                    <p x-show="errorLinea(idx)" x-cloak x-text="errorLinea(idx)" class="text-xs font-semibold text-coral-tinta"></p>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <div class="space-y-4 lg:sticky lg:top-6 lg:self-start">
+        <div class="lobulo-tierra panel-tapa p-6 pt-8">
+            <dl class="space-y-2 text-white/85 cifra">
+                <div class="flex justify-between"><dt>Subtotal</dt><dd x-text="fmt(subtotal())"></dd></div>
+                <div class="flex justify-between"><dt x-text="moneda === 'USD' ? 'IGTF (' + igtfPct + '%)' : 'IVA (' + ivaPct + '%)'"></dt><dd x-text="fmt(impuesto())"></dd></div>
+            </dl>
+            <div class="mt-4 border-t border-white/25 pt-4">
+                <div class="flex justify-between items-baseline"><span class="font-bold">Total</span><span class="titular text-2xl cifra" x-text="fmt(total())"></span></div>
+                <p class="mt-1 text-right text-sm text-white/75 cifra" x-text="'Bs. ' + (total() * tasa).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></p>
+            </div>
+        </div>
+        <div x-show="algunErrorStock()" x-cloak class="aviso aviso-error text-sm" role="alert">
+            <%- h.iconSvg('alerta', 'mt-0.5 size-5 shrink-0') %>
+            <p>Ajusta las cantidades antes de continuar: no puedes vender más unidades de las disponibles en inventario.</p>
+        </div>
+        <button class="btn btn-sol btn-grande w-full" :disabled="lineas.length === 0 || algunErrorStock()">Crear pedido <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+    </div>
+</form>
+
+<%- include('../../partials/layout-bottom') %>

@@ -1,0 +1,26 @@
+<%- include('../partials/layout-top', { titulo: 'Tasa del día' }) %>
+<%- include('../partials/encabezado', {
+    titulo: 'Tasa de cambio del día',
+    subtituloHtml: 'Referencia oficial USD → Bolívares para precios, cotizaciones y pagos.'
+}) %>
+
+<div class="grid gap-6 lg:grid-cols-2">
+    <form method="POST" action="/admin/tasa?_method=PUT" class="lobulo space-y-5 p-6">
+        <div>
+            <label for="tasa_cambio" class="etiqueta">Tasa oficial (Bs. por 1 USD) *</label>
+            <input type="number" id="tasa_cambio" name="tasa_cambio" step="0.01" min="0.01" max="99999999" value="<%= tasa %>" class="campo cifra text-2xl font-bold" data-solo-decimal required>
+            <p class="ayuda">Última actualización: <%= h.formatFechaHora(actualizadaEn) %> · Fuente: <strong><%= fuente %></strong><% if (typeof fechaValor !== 'undefined' && fechaValor) { %> · Fecha BCV: <%= h.formatFecha(new Date(fechaValor)) %><% } %></p>
+        </div>
+        <button class="btn btn-tierra btn-grande">Actualizar tasa <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+    </form>
+
+    <div class="lobulo panel-tapa p-6 pt-8 space-y-4">
+        <h2 class="seccion-titulo">Consultar BCV automáticamente</h2>
+        <p class="text-sm text-tinta-suave">Consulta el tipo de cambio publicado por el Banco Central de Venezuela y aplícalo al portal si está disponible.</p>
+        <form method="POST" action="/admin/configuracion/tasa-bcv">
+            <button class="btn btn-sol">Consultar tasa BCV ahora</button>
+        </form>
+    </div>
+</div>
+
+<%- include('../partials/layout-bottom') %>

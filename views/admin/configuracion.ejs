@@ -1,0 +1,88 @@
+<%- include('../partials/layout-top', { titulo: 'Configuración' }) %>
+<%- include('../partials/encabezado', {
+    titulo: 'Configuración',
+    subtituloHtml: 'Impuestos, alertas de inventario, contacto de WhatsApp y métodos de pago.'
+}) %>
+
+<section class="lobulo mb-6 space-y-4 p-6" aria-labelledby="t-privacidad">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h2 id="t-privacidad" class="seccion-titulo">Quién puede ver el portal</h2>
+            <p class="mt-1 text-sm text-tinta-suave"><%= privado ? 'Solo las personas que abran tu enlace. No aparece en Google.' : 'Cualquier persona que conozca la dirección del portal.' %></p>
+        </div>
+        <span class="estado <%= privado ? 'estado-info' : 'estado-activo' %>"><%= privado ? 'Privado' : 'Abierto' %></span>
+    </div>
+    <% if (privado) { %>
+        <div x-data="{ copiado: false }">
+            <label for="enlace_compartir" class="etiqueta">Enlace para compartir</label>
+            <div class="flex flex-wrap gap-2">
+                <input type="text" id="enlace_compartir" value="<%= enlaceCompartir %>" readonly class="campo min-w-0 flex-1 basis-64" @focus="$el.select()">
+                <button type="button" class="btn btn-sol" @click="window.copiarTexto(document.getElementById('enlace_compartir').value).then((ok) => { if (ok) { copiado = true; setTimeout(() => copiado = false, 2000); } })"><span x-text="copiado ? '¡Copiado!' : 'Copiar enlace'">Copiar enlace</span></button>
+            </div>
+            <p class="ayuda">Quien lo abra ve el catálogo y puede comprar, pero no entra al panel.</p>
+        </div>
+    <% } %>
+    <div class="flex flex-wrap gap-2">
+        <% if (privado) { %>
+            <form method="POST" action="/admin/configuracion/enlace" data-confirmar="El enlace actual dejará de funcionar para todos los que lo tienen. ¿Crear uno nuevo?"><button class="btn btn-linea">Cambiar enlace</button></form>
+        <% } %>
+        <form method="POST" action="/admin/configuracion/privacidad?_method=PUT" <%- privado ? 'data-confirmar="Cualquier persona podrá ver el portal. ¿Abrirlo a todos?"' : '' %>>
+            <input type="hidden" name="portal_privado" value="<%= privado ? '0' : '1' %>">
+            <button class="btn btn-linea"><%= privado ? 'Abrir a todos' : 'Dejar solo con enlace' %></button>
+        </form>
+    </div>
+</section>
+
+<form method="POST" action="/admin/configuracion?_method=PUT" class="space-y-6">
+    <div class="lobulo grid gap-4 p-6 sm:grid-cols-2">
+        <h2 class="seccion-titulo sm:col-span-2">Parámetros comerciales</h2>
+        <div>
+            <label for="porcentaje_iva" class="etiqueta">IVA en bolívares (%)</label>
+            <input type="number" id="porcentaje_iva" name="porcentaje_iva" step="0.01" min="0" max="100" value="<%= cfg('porcentaje_iva', '16') %>" class="campo cifra" data-solo-decimal required>
+        </div>
+        <div>
+            <label for="porcentaje_igtf" class="etiqueta">IGTF en dólares (%)</label>
+            <input type="number" id="porcentaje_igtf" name="porcentaje_igtf" step="0.01" min="0" max="100" value="<%= cfg('porcentaje_igtf', '3') %>" class="campo cifra" data-solo-decimal required>
+        </div>
+        <div>
+            <label for="umbral_stock_bajo" class="etiqueta">Umbral de bajo stock</label>
+            <input type="number" id="umbral_stock_bajo" name="umbral_stock_bajo" min="1" max="99999" value="<%= cfg('umbral_stock_bajo', '5') %>" class="campo cifra" data-solo-numeros required>
+        </div>
+        <div>
+            <label for="telefono_whatsapp" class="etiqueta">WhatsApp de atención</label>
+            <input type="tel" id="telefono_whatsapp" name="telefono_whatsapp" value="<%= cfg('telefono_whatsapp', '') %>" class="campo cifra" data-telefono maxlength="12" inputmode="numeric" pattern="0[0-9]{3}-[0-9]{7}" placeholder="0412-9477195">
+        </div>
+    </div>
+
+    <div class="lobulo space-y-5 p-6">
+        <h2 class="seccion-titulo">Métodos de pago</h2>
+        <% for (const [clave, m] of Object.entries(h.METODOS_PAGO)) { %>
+            <div class="border-b border-linea pb-4 last:border-b-0 last:pb-0">
+                <label class="flex items-center gap-2 font-bold">
+                    <input type="checkbox" name="<%= clave %>_activo" value="1" <%= cfg(clave + '_activo', '1') === '1' ? 'checked' : '' %>>
+                    <%= m.nombre %> (<%= m.moneda %>)
+                </label>
+                <% if (Object.keys(m.campos).length > 0) { %>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <% for (const [cKey, label] of Object.entries(m.campos)) { %>
+                            <div>
+                                <label for="<%= cKey %>" class="etiqueta !text-xs"><%= label %></label>
+                                <% if (cKey === 'pago_movil_telefono') { %>
+                                    <input type="tel" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo cifra" data-telefono maxlength="12" inputmode="numeric" pattern="0[0-9]{3}-[0-9]{7}" placeholder="0414-1234567">
+                                <% } else if (cKey === 'transferencia_cuenta') { %>
+                                    <input type="text" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo cifra" data-solo-numeros maxlength="20" minlength="20" inputmode="numeric" pattern="[0-9]{20}" placeholder="20 dígitos de cuenta">
+                                <% } else { %>
+                                    <input type="text" id="<%= cKey %>" name="<%= cKey %>" value="<%= cfg(cKey, '') %>" class="campo" maxlength="100">
+                                <% } %>
+                            </div>
+                        <% } %>
+                    </div>
+                <% } %>
+            </div>
+        <% } %>
+    </div>
+
+    <button class="btn btn-tierra btn-grande">Guardar configuración <span class="chip"><%- h.iconSvg('check', 'size-4') %></span></button>
+</form>
+
+<%- include('../partials/layout-bottom') %>

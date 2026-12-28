@@ -1,0 +1,69 @@
+<%
+const wa = h.whatsappUrl(db.telefonoWhatsapp(), 'Hola, quiero consultar un repuesto.');
+const telefono = h.telefonoVisible(db.telefonoWhatsapp());
+const direccion = 'Av. Las Industrias, Edificio Campagna, Valle de la Pascua, Guárico';
+const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Inversiones Rialto 7, ' + direccion + ', Venezuela');
+
+const cabeceraHtml = `
+    <h1 class="titular max-w-3xl text-5xl sm:text-6xl">Hablemos de tu repuesto</h1>
+    <p class="mt-3 max-w-2xl text-lg text-white/80">Ten a mano el código de fábrica o el modelo de tu máquina: así te respondemos en minutos.</p>
+`;
+%>
+<%- include('./partials/layout-top', { titulo: 'Contacto', cabeceraHtml }) %>
+
+<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div class="space-y-4">
+        <% if (wa) { %>
+            <a href="<%= wa %>" target="_blank" rel="noopener" class="lobulo-tierra panel-tapa flex items-center gap-5 p-6 pt-8 no-underline hover:bg-noche">
+                <span class="ruedo size-16"><%- h.iconSvg('whatsapp', 'size-8 text-tierra') %></span>
+                <span>
+                    <span class="block font-rotulo text-3xl font-extrabold uppercase">WhatsApp</span>
+                    <span class="block text-white/80"><%= telefono %> · la forma más rápida de cotizar</span>
+                </span>
+            </a>
+            <a href="<%= h.llamadaUrl(db.telefonoWhatsapp()) %>" class="lobulo flex items-center gap-5 p-6 no-underline hover:border-tierra">
+                <span class="ruedo size-16"><%- h.iconSvg('telefono', 'size-7') %></span>
+                <span>
+                    <span class="block font-rotulo text-3xl font-extrabold uppercase">Llámanos</span>
+                    <span class="block text-tinta-suave cifra"><%= telefono %></span>
+                </span>
+            </a>
+        <% } %>
+        <div class="lobulo p-6">
+            <div class="flex items-start gap-5">
+                <span class="ruedo size-16"><%- h.iconSvg('ubicacion', 'size-7') %></span>
+                <div>
+                    <p class="font-rotulo text-3xl font-extrabold uppercase">Visítanos</p>
+                    <p class="mt-1 text-tinta-suave"><%= direccion %></p>
+                    <p class="mt-1 text-sm text-tinta-suave">Inversiones Rialto 7 C.A. · RIF J-50668510-8</p>
+                    <a href="<%= mapa %>" target="_blank" rel="noopener" class="btn btn-linea btn-mini mt-4"><%- h.iconSvg('ubicacion', 'size-4 shrink-0') %> Cómo llegar</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <section aria-labelledby="t-consulta" class="lobulo panel-tapa p-6 pt-8 lg:p-8 lg:pt-10">
+        <h2 id="t-consulta" class="titular text-3xl">Escríbenos tu consulta</h2>
+        <p class="mt-2 text-tinta-suave">Te abrimos WhatsApp con el mensaje listo para enviar.</p>
+        <% if (wa) { %>
+            <form method="GET" action="/contacto/whatsapp" target="_blank" class="mt-6 space-y-4" data-sin-bloqueo>
+                <div>
+                    <label for="nombre" class="etiqueta">Tu nombre</label>
+                    <input id="nombre" name="nombre" class="campo" maxlength="80" autocomplete="name" required>
+                </div>
+                <div>
+                    <label for="codigo" class="etiqueta">Código de fábrica o modelo <span class="font-normal text-tinta-suave">(opcional)</span></label>
+                    <input id="codigo" name="codigo" class="campo" maxlength="60" placeholder="Ej. 0602030250R o Rastra Tatu">
+                </div>
+                <div>
+                    <label for="mensaje" class="etiqueta">¿Qué necesitas?</label>
+                    <textarea id="mensaje" name="mensaje" rows="4" class="campo" maxlength="600" required placeholder="Ej. Necesito 12 discos para una rastra de 24 discos."></textarea>
+                </div>
+                <button class="btn btn-sol btn-grande w-full sm:w-auto"><%- h.iconSvg('whatsapp') %> Abrir en WhatsApp</button>
+            </form>
+        <% } else { %>
+            <p class="aviso aviso-info mt-6"><%- h.iconSvg('info', 'mt-0.5 size-5 shrink-0') %> Pronto podrás escribirnos desde aquí. Mientras tanto, visítanos en la sede.</p>
+        <% } %>
+    </section>
+</div>
+<%- include('./partials/layout-bottom') %>

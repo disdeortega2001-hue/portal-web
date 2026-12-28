@@ -1,0 +1,59 @@
+{
+  "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-ext-wght-italic.woff2": {
+    "file": "assets/raleway-cyrillic-ext-wght-italic-Hi97ePR8.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-ext-wght-italic.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-ext-wght-normal.woff2": {
+    "file": "assets/raleway-cyrillic-ext-wght-normal-Dc5xu4We.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-ext-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-wght-italic.woff2": {
+    "file": "assets/raleway-cyrillic-wght-italic-DWTmaMJk.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-wght-italic.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-wght-normal.woff2": {
+    "file": "assets/raleway-cyrillic-wght-normal-B0Yo_ULV.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-cyrillic-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-latin-ext-wght-italic.woff2": {
+    "file": "assets/raleway-latin-ext-wght-italic-MbfTa5YI.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-latin-ext-wght-italic.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-latin-ext-wght-normal.woff2": {
+    "file": "assets/raleway-latin-ext-wght-normal-CwtNDoQR.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-latin-ext-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-latin-wght-italic.woff2": {
+    "file": "assets/raleway-latin-wght-italic-RigrtYt2.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-latin-wght-italic.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-latin-wght-normal.woff2": {
+    "file": "assets/raleway-latin-wght-normal-CSF1BaNN.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-latin-wght-normal.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-vietnamese-wght-italic.woff2": {
+    "file": "assets/raleway-vietnamese-wght-italic-DYF7k-fG.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-vietnamese-wght-italic.woff2"
+  },
+  "node_modules/@fontsource-variable/raleway/files/raleway-vietnamese-wght-normal.woff2": {
+    "file": "assets/raleway-vietnamese-wght-normal-wikBsL6_.woff2",
+    "src": "node_modules/@fontsource-variable/raleway/files/raleway-vietnamese-wght-normal.woff2"
+  },
+  "resources/css/app.css": {
+    "file": "app.css",
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "app.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true
+  },
+  "resources/js/graficos.js": {
+    "file": "graficos.js",
+    "name": "graficos",
+    "src": "resources/js/graficos.js",
+    "isEntry": true
+  }
+}

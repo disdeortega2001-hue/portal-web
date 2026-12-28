@@ -1,0 +1,93 @@
+<%
+const cabeceraHtml = `
+  <h1 class="titular text-4xl sm:text-5xl">Seguridad de tu cuenta</h1>
+  <p class="mt-2 text-white/80">Cambia tu contraseña o genera tu código único de respaldo.</p>
+`;
+const errs = typeof errors !== 'undefined' && errors ? errors : {};
+const volver = typeof destinoVolver !== 'undefined' ? destinoVolver : '/panel';
+const disponibles = typeof codigosDisponibles !== 'undefined' ? codigosDisponibles : 0;
+const nuevos = typeof codigosNuevos !== 'undefined' && Array.isArray(codigosNuevos) ? codigosNuevos : null;
+%>
+<%- include('../partials/layout-top', { titulo: 'Cambiar contraseña', cabeceraHtml, ocultarErroresGlobales: true }) %>
+
+<div class="mx-auto max-w-4xl space-y-6">
+    <div class="grid items-start gap-6 md:grid-cols-2">
+        <form method="POST" action="/cambiar-contrasena" class="lobulo needs-validation space-y-5 p-6 sm:p-7" novalidate>
+            <div>
+                <h2 class="seccion-titulo">Cambiar contraseña</h2>
+                <p class="mt-1 text-sm text-tinta-suave">Usa al menos 8 caracteres diferentes a tu clave actual.</p>
+            </div>
+            <div>
+                <label for="contrasena_actual" class="etiqueta">Contraseña actual *</label>
+                <input type="password" id="contrasena_actual" name="contrasena_actual" class="campo <%= errs.contrasena_actual ? 'is-invalid' : '' %>" required autocomplete="current-password">
+                <p class="error-campo"><%= errs.contrasena_actual || 'Ingresa tu contraseña actual.' %></p>
+            </div>
+            <div>
+                <label for="nueva_contrasena" class="etiqueta">Nueva contraseña *</label>
+                <input type="password" id="nueva_contrasena" name="nueva_contrasena" class="campo <%= errs.nueva_contrasena ? 'is-invalid' : '' %>" required minlength="8" autocomplete="new-password">
+                <p class="error-campo"><%= errs.nueva_contrasena || 'Debe tener al menos 8 caracteres.' %></p>
+            </div>
+            <div>
+                <label for="nueva_contrasena_confirmacion" class="etiqueta">Confirmar nueva contraseña *</label>
+                <input type="password" id="nueva_contrasena_confirmacion" name="nueva_contrasena_confirmacion" class="campo <%= errs.nueva_contrasena_confirmacion ? 'is-invalid' : '' %>" required minlength="8" autocomplete="new-password">
+                <p class="error-campo"><%= errs.nueva_contrasena_confirmacion || 'Repite la nueva contraseña.' %></p>
+            </div>
+            <button class="btn btn-sol w-full">Guardar nueva contraseña</button>
+        </form>
+
+        <div class="lobulo space-y-4 p-6 sm:p-7">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                    <h2 class="seccion-titulo">Código de respaldo</h2>
+                    <p class="mt-1 text-sm text-tinta-suave">Llave secreta de un solo uso para recuperar tu cuenta junto a tu cédula o correo si todos olvidan la contraseña.</p>
+                </div>
+                <span class="estado <%= disponibles > 0 ? 'estado-disponible' : 'estado-pendiente' %>">
+                    <%= disponibles > 0 ? 'Activo' : 'Sin código' %>
+                </span>
+            </div>
+
+            <% if (nuevos && nuevos.length > 0) { %>
+                <div class="border-2 border-sol bg-sol/10 p-4 space-y-3" x-data="{ copiado: false }">
+                    <p class="text-sm font-bold text-tinta">Guarda o imprime este código ahora (no se volverá a mostrar):</p>
+                    <div class="space-y-2">
+                        <% for (const cod of nuevos) { %>
+                            <div class="border border-linea bg-white px-3 py-2.5 text-center font-mono text-xl font-black tracking-widest text-rialto"><%= cod %></div>
+                        <% } %>
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                        <button type="button" class="btn btn-linea btn-mini"
+                                @click="if (await window.copiarTexto('<%= nuevos[0] %>')) { copiado = true; setTimeout(() => copiado = false, 2500); }">
+                            <span x-text="copiado ? '¡Copiado!' : 'Copiar código'"></span>
+                        </button>
+                        <button type="button" class="btn btn-linea btn-mini" onclick="window.imprimirDocumento()">
+                            <%- h.iconSvg('pdf', 'size-4 shrink-0') %> Imprimir
+                        </button>
+                    </div>
+                </div>
+            <% } else { %>
+                <div class="aviso aviso-info" role="status">
+                    <%- h.iconSvg('escudo', 'mt-0.5 size-5 shrink-0') %>
+                    <p class="text-sm">
+                        <% if (disponibles > 0) { %>
+                            Tienes <strong>1 código de respaldo activo</strong>. Si lo perdiste, genera uno nuevo para anular el anterior.
+                        <% } else { %>
+                            Aún no tienes un código de respaldo. Genera tu código único ahora e imprímelo o guárdalo en gerencia.
+                        <% } %>
+                    </p>
+                </div>
+            <% } %>
+
+            <form method="POST" action="/cambiar-contrasena/codigos"
+                  <%- disponibles > 0 ? 'data-confirmar="Esto anulará tu código anterior y creará uno nuevo. ¿Continuar?"' : '' %>>
+                <button class="btn <%= disponibles > 0 ? 'btn-linea' : 'btn-tierra' %> w-full">
+                    <%- h.iconSvg('escudo', 'size-4 shrink-0') %>
+                    <%= disponibles > 0 ? 'Regenerar código de respaldo' : 'Generar código de respaldo' %>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <p class="text-center"><a href="<%= volver %>" class="enlace">Volver al portal</a></p>
+</div>
+
+<%- include('../partials/layout-bottom') %>

@@ -1,0 +1,60 @@
+<%
+const u = typeof usuario !== 'undefined' ? usuario : null;
+const personal = db.esPersonal(u);
+const logoRif = h.logoPath(true);
+const telVisible = h.telefonoVisible(db.telefonoWhatsapp());
+const waFoot = h.whatsappUrl(db.telefonoWhatsapp());
+const callFoot = h.llamadaUrl(db.telefonoWhatsapp());
+%>
+</main>
+</div>
+
+<% if (!personal) { %>
+    <footer class="sobre-azul mt-6 bg-rialto-oscuro text-white/85">
+        <div class="franja" aria-hidden="true"></div>
+        <div class="mx-auto grid max-w-[1320px] gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr] lg:px-8">
+            <div>
+                <div class="flex items-center gap-3">
+                    <% if (logoRif) { %><img src="<%= logoRif %>" alt="Inversiones Rialto 7 C.A." class="size-24 shrink-0 object-contain"><% } %>
+                    <div>
+                        <p class="text-xl font-black uppercase text-white">Inversiones Rialto 7 C.A.</p>
+                        <p class="text-sm">RIF J-50668510-8 · Valle de la Pascua desde 1963</p>
+                    </div>
+                </div>
+                <p class="mt-5 max-w-md text-[0.9375rem]">Agente autorizado exclusivo en Venezuela de Marchesan Tatu, Colombo Aemco, Vicon y Lumagi.</p>
+            </div>
+            <nav aria-label="Pie de página">
+                <p class="text-xs font-extrabold uppercase tracking-[0.14em] text-white/70">El portal</p>
+                <ul class="mt-3 space-y-2 text-[0.9375rem]">
+                    <li><a href="/catalogo" class="hover:text-white hover:underline">Catálogo</a></li>
+                    <li><a href="/nosotros" class="hover:text-white hover:underline">Nuestra historia</a></li>
+                    <li><a href="/contacto" class="hover:text-white hover:underline">Contacto</a></li>
+                    <li><a href="/privacidad" class="hover:text-white hover:underline">Privacidad</a></li>
+                    <li><a href="/terminos" class="hover:text-white hover:underline">Términos de venta</a></li>
+                    <% if (!u) { %><li class="pt-2"><a href="/panel" class="inline-flex items-center gap-2 font-bold text-white hover:underline"><%- h.iconSvg('usuario-check', 'size-4 shrink-0') %> Acceso del personal</a></li><% } %>
+                </ul>
+            </nav>
+            <div>
+                <p class="text-xs font-extrabold uppercase tracking-[0.14em] text-white/70">Dónde estamos</p>
+                <p class="mt-3 flex items-start gap-2 text-[0.9375rem]"><%- h.iconSvg('ubicacion', 'mt-0.5 size-5 shrink-0') %> Av. Las Industrias, Edificio Campagna, Valle de la Pascua, Guárico</p>
+                <% if (telVisible) { %>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <a href="<%= callFoot %>" class="btn btn-linea-clara btn-mini"><%- h.iconSvg('telefono', 'size-4 shrink-0') %> <%= telVisible %></a>
+                        <a href="<%= waFoot %>" class="btn btn-sol btn-mini" target="_blank" rel="noopener"><%- h.iconSvg('whatsapp', 'size-4 shrink-0') %> WhatsApp</a>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+        <div class="border-t border-white/10">
+            <p class="mx-auto max-w-[1320px] px-4 py-4 text-sm text-white/60 sm:px-6 lg:px-8">© <%= new Date().getFullYear() %> Inversiones Rialto 7 C.A. Todos los derechos reservados.</p>
+        </div>
+    </footer>
+<% } %>
+
+<div id="aviso" role="status" aria-live="polite"
+     class="toast flex w-[min(92vw,30rem)] items-center gap-3 bg-tinta py-2 pl-5 pr-2 text-[0.9375rem] text-white data-[tipo=error]:bg-coral-tinta">
+    <span data-texto class="flex-1 [&_a]:text-sol"></span>
+    <button type="button" class="grid size-9 place-items-center hover:bg-white/10" x-data @click="$el.parentElement.removeAttribute('data-visible')" aria-label="Cerrar aviso"><%- h.iconSvg('x', 'size-4 shrink-0') %></button>
+</div>
+</body>
+</html>
