@@ -44,7 +44,12 @@ export function usaPostgres(): boolean {
 }
 
 export function urlBaseDatos(): string {
-  return String(process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+  const { DATABASE_URL, POSTGRES_URL, DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD } = process.env;
+  const completa = String(DATABASE_URL || POSTGRES_URL || '').trim();
+  if (completa || !DB_HOST || !DB_NAME) return completa;
+  // Wasmer entrega la conexión en partes
+  const [usuario, clave, base] = [DB_USERNAME, DB_PASSWORD, DB_NAME].map((v) => encodeURIComponent(v || ''));
+  return `postgres://${usuario}:${clave}@${DB_HOST}:${DB_PORT || 5432}/${base}`;
 }
 
 let importarFn: ((snap: PersistedSnapshot) => void) | null = null;

@@ -139,3 +139,13 @@ test('14. las tablas no se pueden leer desde la API pública de Supabase', op, a
   assert.equal(filas.length, 3);
   for (const t of filas) assert.equal(t.relrowsecurity, true, t.relname);
 });
+
+test('15. usa la base que Wasmer entrega en partes (DB_HOST, DB_NAME...)', op, async () => {
+  const url = new URL(await bdNueva());
+  const p = await abrir({
+    DB_HOST: url.hostname, DB_PORT: url.port, DB_NAME: url.pathname.slice(1),
+    DB_USERNAME: decodeURIComponent(url.username), DB_PASSWORD: 'cl@ve:/?#%', PORTAL_ABIERTO: '',
+  });
+  assert.match(p.log(), /persistencia: postgres/);
+  assert.equal((await estado(url.href)).productos.length, 17);
+});

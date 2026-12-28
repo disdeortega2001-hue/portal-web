@@ -36,6 +36,7 @@ El portal corre hoy en Node + Express (`npm install`, `npm run dev`, http://loca
 - Los comprobantes de pago se guardan en `data/comprobantes` y solo los abre Administración o Dirección.
 - **Vercel:** importa el repositorio, crea una base Postgres (Neon) en *Storage* y conéctala al proyecto; Vercel agrega `DATABASE_URL`. Define además `ADMIN_PASSWORD`. Todo queda en esa base: datos, sesiones, fotos, comprobantes y respaldos. La base nace con el catálogo y sin ventas de ejemplo (`DATOS_DEMO=1` las incluye).
 - **Render:** `render.yaml` crea el servicio; al hacerlo pide `DATABASE_URL` (la de Neon) y `ADMIN_PASSWORD`. No hace falta nada más.
+- **Wasmer:** la rama `wasmer` trae el portal ya compilado (`npm run wasmer` la arma en `.paquete-wasmer`). Conecta esa rama, crea una base **PostgreSQL** en *Databases* y define `ADMIN_PASSWORD` como secreto. Sin base de datos el portal no abre, porque el disco de Wasmer se borra. Su motor no conoce zonas horarias ni formatos: lo completa `src/services/motor.ts`.
 - Para llevar a la nube lo que ya cargaste en tu computadora: descarga el *Respaldo completo* (.zip) en *Respaldos* y súbelo en *Respaldos* del portal publicado. En Vercel las subidas no pueden pasar de 4,5 MB.
 - Las pruebas de la base de datos necesitan `PRUEBAS_DATABASE_URL` con un Postgres vacío.
 - `npm test` ejecuta las pruebas de seguridad en carpetas temporales, sin tocar tus datos.

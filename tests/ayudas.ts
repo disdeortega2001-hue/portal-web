@@ -25,7 +25,7 @@ export async function abrir(env: Record<string, string> = {}, dirPrevio?: string
   const p = puerto++;
   let log = '';
   const entorno: Record<string, string | undefined> = {
-    ...process.env, SESSION_SECRET: undefined, SIGNING_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_URL: undefined, DATOS_DEMO: undefined, PORTAL_ABIERTO: '1',
+    ...process.env, SESSION_SECRET: undefined, SIGNING_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_URL: undefined, DB_HOST: undefined, DATOS_DEMO: undefined, PORTAL_ABIERTO: '1',
     ADMIN_PASSWORD: CLAVE_ADMIN, CLAVES_DEMO: '1', PORT: String(p), ...env,
   };
   const hijo: ChildProcess = spawn(process.execPath, ['--import', 'tsx', path.join(RAIZ, 'server.ts')], { cwd: dir, env: entorno as NodeJS.ProcessEnv });
