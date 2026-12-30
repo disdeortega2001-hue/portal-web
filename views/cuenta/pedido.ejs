@@ -21,6 +21,14 @@ const enLinea = Boolean(metodoDef?.en_linea);
 const datosPago = pedido.metodo_pago ? (db.metodosDisponibles()[pedido.metodo_pago]?.datos || {}) : {};
 const aceptaReporte = pedido.estado !== 'anulado' && !pagado && pedido.estado_pago !== 'por_verificar' && (pedido.a_credito || enLinea);
 const puedeCancelar = pedido.estado === 'pendiente' && abonado === 0 && pedido.estado_pago !== 'por_verificar';
+const avisoWhatsapp = pedido.estado === 'pendiente' ? h.whatsappUrl(db.telefonoWhatsapp(), [
+  `Hola, hice el pedido ${pedido.codigo} en el portal.`,
+  ...detalles.map((d) => `• ${d.cantidad} × ${d.producto.nombre} (${d.producto.codigo_fabrica})`),
+  `Total: ${h.formatUsd(pedido.total)} (${h.formatBs(pedido.total_bs)})`,
+  `Pago: ${pedido.a_credito ? 'A crédito' : metodoDef?.nombre || 'Efectivo en tienda'}`,
+  `Entrega: ${pedido.entrega === 'envio' ? 'Envío a coordinar' : 'Retiro en la tienda'}`,
+  `Nombre: ${cliente.nombre}`,
+].join('\n')) : null;
 const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
 %>
 <%- include('../partials/layout-top', { titulo: 'Pedido ' + pedido.codigo, cabeceraHtml }) %>
@@ -115,6 +123,16 @@ const primerMetodoAbono = Object.keys(metodosAbono)[0] || 'pago_movil';
                         <p class="mt-4 text-white/85">Pagas al retirar en la tienda: Av. Las Industrias, Edificio Campagna, Valle de la Pascua.</p>
                     <% } %>
                 </div>
+            </section>
+        <% } %>
+
+        <% if (avisoWhatsapp) { %>
+            <section class="lobulo flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6" aria-labelledby="t-avisar">
+                <div>
+                    <h2 id="t-avisar" class="seccion-titulo">Avisa a la tienda</h2>
+                    <p class="apoyo mt-1 text-sm">Tu pedido ya quedó registrado. Si quieres, escríbenos: el mensaje va listo.</p>
+                </div>
+                <a href="<%= avisoWhatsapp %>" target="_blank" rel="noopener" class="btn btn-linea" data-aviso-pedido><%- h.iconSvg('whatsapp') %> Avisar por WhatsApp</a>
             </section>
         <% } %>
 
