@@ -341,13 +341,14 @@ document.querySelectorAll('input[data-correo]').forEach((el) => {
 });
 
 // Validación en vivo (HTML5). El servidor vuelve a validar todo.
+// Escucha en el documento, después del formato de teléfonos y correos: antes de él, un número correcto salía en rojo.
+document.addEventListener('input', (e) => {
+    const campo = e.target;
+    if (!campo.matches?.('input, select, textarea') || !campo.closest('form.needs-validation')) return;
+    campo.classList.toggle('is-invalid', !campo.checkValidity());
+    campo.classList.toggle('is-valid', campo.checkValidity() && campo.value !== '');
+});
 document.querySelectorAll('form.needs-validation').forEach((form) => {
-    form.querySelectorAll('input, select, textarea').forEach((campo) => {
-        campo.addEventListener('input', () => {
-            campo.classList.toggle('is-invalid', !campo.checkValidity());
-            campo.classList.toggle('is-valid', campo.checkValidity() && campo.value !== '');
-        });
-    });
     form.addEventListener('submit', (e) => {
         if (!form.checkValidity()) {
             e.preventDefault();
